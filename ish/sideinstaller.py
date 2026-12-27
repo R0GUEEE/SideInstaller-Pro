@@ -685,13 +685,21 @@ STOCK_CLIENTS = ("<MacBookPro13,2> <macOS;13.1;22C65>", "<MacBookPro15,1> <Mac O
 # second-factor pages under gsa.apple.com/auth, which answered the Android
 # phone with a bare 403. The Windows PC gets the full bag and reaches the
 # token check on /auth, so both are asked as it, like the rest of sign-in.
-GSA_MAC_CLIENT_INFO = "<Mac15,7> <macOS;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+GSA_MAC_CLIENT_INFO = "<Mac15,7> <Mac OS X;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
 # What we tell GrandSlam we are on a macOS-ADI server, which names a Mac on
 # macOS 10.12.6: a current Mac, as SideStore reports by default (AnisetteKit's
 # defaults). Apple called that old Mac too old for some accounts (-23782) and
-# asked others for a code by text it then wouldn't send.
-GSA_CURRENT_MAC_CLIENT_INFO = "<MacBookPro18,3> <macOS;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+# asked others for a code by text it then wouldn't send. From 2026-12-26 Apple's
+# GSA edge answers HTTP 503 to `<macOS;` in X-Mme-Client-Info; `<Mac OS X;` is
+# the same Mac in the spelling SideStore normalized and gets past the edge.
+GSA_CURRENT_MAC_CLIENT_INFO = "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
 GSA_CURRENT_MAC_USER_AGENT = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)"
+# GrandSlam/Xcode client headers Apple requires since late 2026 (SideSign PR #13).
+GSA_CLIENT_APP_NAME = "Xcode"
+GSA_CLIENT_BUNDLE_ID = "com.apple.dt.Xcode"
+GSA_XCODE_VERSION = "26.0 (26A242)"
+GSA_FALLBACK_SERIAL = "C02000000000"
+STALE_ADI_CODES = ("-45061", "-45062", "-45063", "-45001")
 # The URL-bag entries this script uses.
 GSA_BAG_KEYS = ("gsService", "midStartProvisioning", "midFinishProvisioning",
                 "trustedDeviceSecondaryAuth", "secondaryAuth", "validateCode")
@@ -728,7 +736,7 @@ def client_info_to_use(client_info, user_agent):
     version = mac_version(client_info)
     if version is not None and version < (10, 13):
         return GSA_CURRENT_MAC_CLIENT_INFO, GSA_CURRENT_MAC_USER_AGENT
-    return client_info, (user_agent or "").strip() or GSA_USER_AGENT
+    return client_info.replace("<macOS;", "<Mac OS X;"), (user_agent or "").strip() or GSA_USER_AGENT
 
 
 class NotProvisioned(Fail):
@@ -862,6 +870,35 @@ class Anisette:
         slots["provisioned_as"][name] = self.client_info
         self._use(slots, name, self.identifier, self.adi_pb)
 
+    def clear_stale_identity(self):
+        """Drop identities whose adi.pb Apple rejected, including every one
+        provisioned under the old `<macOS;` client string, so the next attempt
+        provisions fresh instead of replaying the same blob."""
+        slots = self._read_slots()
+        bad = set()
+        if self.identity:
+            bad.add(self.identity)
+        for name, client in slots["provisioned_as"].items():
+            if "<macOS;" in client:
+                bad.add(name)
+        for name in bad:
+            try:
+                os.remove(self._identity_path(name))
+            except OSError:
+                pass
+            slots["used"].pop(name, None)
+            slots["provisioned_as"].pop(name, None)
+        slots["servers"] = {k: v for k, v in slots["servers"].items() if v not in bad}
+        try:
+            with open(self.slots_path, "w") as handle:
+                json.dump(slots, handle)
+        except OSError as exc:
+            warn("Couldn't save cleared anisette slots: %s" % exc)
+        if bad:
+            info("Cleared stale anisette identities (%s); the next attempt provisions fresh."
+                 % ", ".join(sorted(bad)))
+        self.identity, self.adi_pb = None, None
+
     @property
     def device_id(self):
         return str(uuid.UUID(bytes=self.identifier))
@@ -912,7 +949,8 @@ class Anisette:
     def provision(self, gs):
         ws_url = self.url.replace("https://", "wss://").replace("http://", "ws://")
         socket_ = WebSocket(ws_url + "/v3/provisioning_session")
-        headers = {"X-Apple-I-MD-LU": self.md_lu, "X-Mme-Device-Id": self.device_id}
+        headers = {"X-Apple-I-MD-LU": self.md_lu, "X-Mme-Device-Id": self.device_id,
+                   "X-Apple-I-SRL-NO": GSA_FALLBACK_SERIAL}
         try:
             while True:
                 message = socket_.recv()
@@ -969,6 +1007,7 @@ class Anisette:
                 "X-Mme-Device-Id": payload.get("X-Mme-Device-Id", self.device_id),
                 "X-Apple-I-MD": payload["X-Apple-I-MD"],
                 "X-Apple-I-MD-M": payload["X-Apple-I-MD-M"],
+                "X-Apple-I-SRL-NO": GSA_FALLBACK_SERIAL,
             }
 
         payload = {
@@ -985,7 +1024,7 @@ class Anisette:
         payload = self._json(body, "a header request") if body else {}
         if status != 200 or payload.get("result") != "Headers":
             message = payload.get("message", "HTTP %d" % status)
-            if "-45061" in str(message):
+            if any(code in str(message) for code in STALE_ADI_CODES):
                 raise NotProvisioned("Anisette server isn't provisioned with this identity: %s"
                                      % message)
             raise Fail("Anisette server refused to mint headers: %s" % message)
@@ -994,6 +1033,7 @@ class Anisette:
             "X-Mme-Device-Id": self.device_id,
             "X-Apple-I-MD": payload["X-Apple-I-MD"],
             "X-Apple-I-MD-M": payload["X-Apple-I-MD-M"],
+            "X-Apple-I-SRL-NO": GSA_FALLBACK_SERIAL,
         }
 
     def client_provided_data(self, sim=None):
@@ -1006,6 +1046,7 @@ class Anisette:
             "pbe": "false",
             "prkgen": "true",
             "svct": "iCloud",
+            "capp": GSA_CLIENT_APP_NAME,
         }
         cpd.update(self.headers(sim))
         return cpd
@@ -1030,6 +1071,8 @@ class GrandSlam:
     @staticmethod
     def _fetch_bag(headers):
         status, _, body = request("GET", GSA_URL_BAG, headers=headers)
+        if status >= 500:
+            raise Fail("Apple's authentication servers are temporarily unavailable (HTTP %d). Try again in a few minutes." % status)
         if status != 200:
             raise Fail("Could not reach Apple's GrandSlam service (HTTP %d)." % status)
         return plistlib.loads(body)["urls"]
@@ -1060,8 +1103,11 @@ class GrandSlam:
             headers["Accept"] = "text/x-xml-plist"
         headers["X-Mme-Client-Info"] = self.anisette.client_info
         headers["User-Agent"] = self.anisette.user_agent
-        headers["X-Xcode-Version"] = "14.2 (14C18)"
+        headers["X-Xcode-Version"] = GSA_XCODE_VERSION
         headers["X-Apple-App-Info"] = "com.apple.gs.xcode.auth"
+        headers["X-Apple-Client-App-Name"] = GSA_CLIENT_APP_NAME
+        headers["X-Apple-I-Client-Bundle-Id"] = GSA_CLIENT_BUNDLE_ID
+        headers["X-Apple-I-SRL-NO"] = GSA_FALLBACK_SERIAL
         return headers
 
     def mac_headers(self, plist=True):
@@ -1080,6 +1126,8 @@ class GrandSlam:
         headers.update(extra_headers or {})
         payload = plistlib.dumps(body, fmt=plistlib.FMT_XML)
         status, _, response = request("POST", url, headers=headers, body=payload)
+        if status >= 500:
+            raise Fail("Apple's authentication servers are temporarily unavailable (HTTP %d). Try again in a few minutes." % status)
         if status != 200:
             raise Fail("Apple returned HTTP %d for %s." % (status, url))
         parsed = plistlib.loads(response)
@@ -1109,6 +1157,20 @@ class AppleAccount:
         self.spd = None
 
     def login(self, password, ask_code):
+        for attempt in range(2):
+            try:
+                return self._login(password, ask_code)
+            except Fail as exc:
+                if attempt == 0 and any(code in str(exc) for code in STALE_ADI_CODES):
+                    warn("Apple rejected the anisette identity (%s); clearing adi.pb and trying once fresh."
+                         % exc)
+                    self.anisette.clear_stale_identity()
+                    self.anisette.select_identity(self.gs)
+                    continue
+                raise
+        raise Fail("Sign-in failed after reprovisioning anisette.")
+
+    def _login(self, password, ask_code):
         state = self._login_once(password)
         for _ in range(10):
             if state == "ok":

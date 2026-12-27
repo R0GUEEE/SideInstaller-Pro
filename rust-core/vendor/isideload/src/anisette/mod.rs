@@ -16,6 +16,26 @@ pub struct AnisetteClientInfo {
     pub user_agent: String,
 }
 
+/// Apple's GSA edge rejects `<macOS;` in `X-Mme-Client-Info` with HTTP 503
+/// before looking at credentials or anisette data (2026-12-26). SideStore's
+/// client info uses `<Mac OS X;` for the same Mac, which gets past the edge.
+pub fn normalize_client_info(client_info: &str) -> String {
+    client_info.replace("<macOS;", "<Mac OS X;")
+}
+
+/// A non-zero `X-Apple-I-SRL-NO` is required by GrandSlam's Xcode client;
+/// anisette servers and stored identities report `"0"` when none was set.
+pub const FALLBACK_SERIAL_NUMBER: &str = "C02000000000";
+
+pub fn resolved_serial_number(serial: &str) -> String {
+    let trimmed = serial.trim();
+    if trimmed.is_empty() || trimmed == "0" {
+        FALLBACK_SERIAL_NUMBER.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AnisetteData {
     machine_id: String,
@@ -24,6 +44,7 @@ pub struct AnisetteData {
     _device_description: String,
     device_unique_identifier: String,
     _local_user_id: String,
+    serial_number: String,
     generated_at: SystemTime,
 }
 
@@ -48,9 +69,13 @@ impl AnisetteData {
             ),
             ("X-Apple-I-MD".to_string(), self.one_time_password.clone()),
             ("X-Apple-I-MD-M".to_string(), self.machine_id.clone()),
+            (
+                "X-Apple-I-SRL-NO".to_string(),
+                resolved_serial_number(&self.serial_number),
+            ),
             // (
             //     "X-Mme-Client-Info".to_string(),
-            //     self.device_description.clone(),
+            //     normalize_client_info(&self.device_description),
             // ),
         ])
     }
@@ -78,7 +103,8 @@ impl AnisetteData {
             "loc": "en_US",
             "pbe": "false",
             "prkgen": "true",
-            "svct": "iCloud"
+            "svct": "iCloud",
+            "capp": "Xcode"
         });
 
         for (key, value) in headers {
@@ -98,6 +124,7 @@ impl AnisetteData {
             _device_description: "<test>".into(),
             device_unique_identifier: "device-id".into(),
             _local_user_id: "local-user".into(),
+            serial_number: FALLBACK_SERIAL_NUMBER.into(),
             generated_at: SystemTime::now(),
         }
     }
@@ -139,6 +166,11 @@ pub trait AnisetteProvider {
     /// reports when that is a current Mac (`remote_v3`'s `Slots::fits`). For a
     /// full sign-in; a saved token stays with the identity it was issued to.
     fn require_current_mac_identity(&mut self) {}
+
+    /// Forget the identity in use after Apple rejected its `adi.pb` as stale
+    /// or foreign (ADI -45061/-45062/-45001), so the next `provision` makes a
+    /// fresh one instead of replaying the same blob.
+    fn clear_stale_identity(&mut self) {}
 
     /// Picks the identity to use, provisioning one if needed. `rejected` says
     /// the server has just refused the identity in use as not provisioned.
@@ -234,6 +266,12 @@ impl AnisetteDataGenerator {
     /// fits.
     pub async fn require_current_mac_identity(&mut self) {
         self.provider.write().await.require_current_mac_identity();
+        self.data = None;
+    }
+
+    /// See `AnisetteProvider::clear_stale_identity`.
+    pub async fn clear_stale_identity(&mut self) {
+        self.provider.write().await.clear_stale_identity();
         self.data = None;
     }
 }

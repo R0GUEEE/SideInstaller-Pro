@@ -162,6 +162,16 @@ fn is_transient(error: &str) -> bool {
         || e.contains("server error (5")
 }
 
+/// True for ADI errors that mean the stored `adi.pb` is stale or belongs to
+/// another machine/library, not a bad password. Clearing it and provisioning
+/// once fresh is SideStore's fix for -45061/-45062/-45001 (and -45063 seen in
+/// the wild alongside them).
+fn is_stale_adi(error: &str) -> bool {
+    ["-45061", "-45062", "-45063", "-45001"]
+        .iter()
+        .any(|code| error.contains(code))
+}
+
 /// True for portal errors about the Apple Account itself, which a new token
 /// doesn't change: 1102 (its owner's age) and 2160 (its email address isn't
 /// verified). They're returned to the caller as-is and the saved session is
@@ -287,10 +297,19 @@ where
     account.anisette_generator.require_current_mac_identity().await;
 
     tracing::info!("{label}: logging in");
-    account
-        .login(password, two_factor)
-        .await
-        .map_err(|e| format!("login failed: {}", report_text(&e)))?;
+    let mut login_result = account.login(password, &two_factor).await;
+    if let Err(e) = &login_result {
+        let text = report_text(e);
+        if is_stale_adi(&text) {
+            tracing::info!(
+                "{label}: Apple rejected the anisette identity ({}); clearing adi.pb and trying once fresh",
+                first_line(&text)
+            );
+            account.anisette_generator.clear_stale_identity().await;
+            login_result = account.login(password, &two_factor).await;
+        }
+    }
+    login_result.map_err(|e| format!("login failed: {}", report_text(&e)))?;
     tracing::info!("{label}: login OK; opening developer session");
 
     let token = account

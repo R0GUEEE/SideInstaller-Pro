@@ -1490,9 +1490,13 @@ final class Engine: ObservableObject {
 
     /// Detects an HTTP 503 from gsa.apple.com. Apple rejects the request before
     /// checking anisette data, so other anisette servers would fail the same way.
+    /// Also matches the friendly message isideload returns for a 503 (which no
+    /// longer includes the URL or the raw HTML).
     static func isAppleServiceRefusal(_ raw: String) -> Bool {
         let m = raw.lowercased()
-        return m.contains("gsa.apple.com") && m.contains("503")
+        return (m.contains("gsa.apple.com") && m.contains("503"))
+            || m.contains("apple's authentication servers are temporarily unavailable")
+            || m.contains("apple's sign-in server refused the request (http 503)")
     }
 
     /// Detects GrandSlam -23782, "A Mac with macOS version 10.13 or later is

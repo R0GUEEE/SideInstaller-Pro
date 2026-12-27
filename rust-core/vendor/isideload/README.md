@@ -655,6 +655,38 @@ check, so the install menu does not ask for an approval that costs nothing.
 `keychain-access-groups` for LiveContainer is merged with what the profile has
 rather than replacing it.
 
+**14. `src/anisette/`, `src/auth/grandslam.rs`, `src/auth/apple_account.rs` — the
+2026-12-26 GrandSlam/Xcode client requirements (SideSign PR #13).**
+
+Apple's GSA edge began answering HTTP 503 to `<macOS;` in `X-Mme-Client-Info`
+before reading credentials or anisette data on 2026-12-26 (SideStore issues
+#1861, #1862, #1866, #1867, #1868). Measured against `GsService2` with a
+made-up account: `<MacBookPro18,3> <macOS;26.6;25F84> …` got 503, while the
+same Mac spelled `<Mac OS X;26.6;25F84>` got HTTP 200 with an SRP response.
+SideStore's fix (SideSign PR #13 plus `AnisetteConfigManager.makeRequestHeaders`)
+normalizes the client info to `<Mac OS X;`, supplies a non-zero serial number
+`C02000000000`, and sends the Xcode client headers:
+
+- `X-Mme-Client-Info`: `<macOS;` → `<Mac OS X;` (`normalize_client_info`,
+  applied to `CURRENT_MAC_CLIENT_INFO`, `MAC_CLIENT_INFO`,
+  `client_info_to_use` and `GrandSlam::base_headers`);
+- `X-Apple-Client-App-Name: Xcode`, `X-Apple-I-Client-Bundle-Id: com.apple.dt.Xcode`,
+  `X-Xcode-Version: 26.0 (26A242)`, `X-Apple-I-SRL-NO: C02000000000`
+  (fallback for anisette's `"0"`), also in the provisioning headers;
+- `capp: Xcode` and `X-Apple-I-SRL-NO` in the `cpd` dictionary, as SideSign's
+  `clientDictionary` does.
+
+A stale or foreign `adi.pb` (now rejected with -45061/-45062/-45001) is no
+longer replayed forever: `AnisetteProvider::clear_stale_identity` drops the
+identity in use and every identity provisioned under the old `<macOS;>` string,
+and `apple_session::open` calls it once and retries the login fresh on those
+ADI errors. A 5xx from GrandSlam (or its URL bag) now produces a plain
+"Apple's authentication servers are temporarily unavailable (HTTP 503)"
+message instead of dumping Apple's HTML into a plist parse error.
+
+The same changes are mirrored in `ish/sideinstaller.py`, and
+`Engine.swift`'s `isAppleServiceRefusal` matches the friendly 503 message.
+
 ## Re-vendoring
 
 Upstream fixed change 1 its own way in `baca89d` (per-extension profiles). Since

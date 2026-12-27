@@ -17,7 +17,7 @@ use tracing::{debug, info, warn};
 
 use crate::SideloadError;
 use crate::anisette::remote_v3::state::AnisetteState;
-use crate::anisette::{AnisetteClientInfo, AnisetteData, AnisetteProvider, is_not_provisioned};
+use crate::anisette::{AnisetteClientInfo, AnisetteData, AnisetteProvider, is_not_provisioned, normalize_client_info};
 use crate::auth::grandslam::GrandSlam;
 use crate::util::plist::PlistDataExtract;
 use crate::util::storage::{SideloadingStorage, new_storage};
@@ -62,9 +62,11 @@ const AKD_USER_AGENT: &str = "akd/1.0 CFNetwork/808.1.4";
 /// the working route is these servers with this Mac: SideStore with its
 /// default headers, on-device anisette off and a macOS-ADI server picked. Apple
 /// takes it on a macOS-ADI identity (-20970 for a made-up account, 2026-10-23),
-/// including for provisioning.
+/// including for provisioning. Apple's GSA edge started answering HTTP 503 to
+/// `<macOS;` on 2026-12-26, so the OS token is `<Mac OS X;` (SideStore's
+/// normalized `defaultClientInfo`), which gets past the edge for the same Mac.
 pub const CURRENT_MAC_CLIENT_INFO: &str =
-    "<MacBookPro18,3> <macOS;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+    "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
 const CURRENT_MAC_USER_AGENT: &str = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)";
 
 /// Device and OS of the stock client info of anisette-v3-server and of
@@ -101,7 +103,7 @@ pub fn client_info_to_use(advertised: &AnisetteClientInfo) -> AnisetteClientInfo
     }
     let user_agent = advertised.user_agent.trim();
     AnisetteClientInfo {
-        client_info: client.to_string(),
+        client_info: normalize_client_info(client),
         user_agent: if user_agent.is_empty() { AKD_USER_AGENT } else { user_agent }.to_string(),
     }
 }
@@ -376,6 +378,39 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
         }
     }
 
+    fn clear_stale_identity(&mut self) {
+        let mut slots = Slots::load(self.storage.as_ref());
+        let mut bad = Vec::new();
+        if let Some(key) = self.state_key.clone() {
+            bad.push(key);
+        }
+        // Every identity provisioned before the `<macOS;` → `<Mac OS X;`
+        // normalization carries a blob made under the client string Apple now
+        // rejects, so drop those too rather than replaying another stale one.
+        for (key, client) in &slots.provisioned_as {
+            if client.contains("<macOS;") && !bad.contains(key) {
+                bad.push(key.clone());
+            }
+        }
+        for key in &bad {
+            let _ = self.storage.delete(key);
+            slots.used.remove(key);
+            slots.provisioned_as.remove(key);
+        }
+        slots.servers.retain(|_, key| !bad.contains(key));
+        if let Err(e) = slots.save(self.storage.as_ref()) {
+            warn!("Couldn't save the cleared anisette identity slots: {e}");
+        }
+        if !bad.is_empty() {
+            info!(
+                "Cleared stale anisette identities ({}); the next attempt provisions fresh",
+                bad.join(", ")
+            );
+        }
+        self.state = None;
+        self.state_key = None;
+    }
+
     fn needs_provisioning(&self) -> Result<bool, Report> {
         Ok(self.state.as_ref().is_none_or(|state| !state.is_provisioned()))
     }
@@ -579,6 +614,7 @@ impl RemoteV3AnisetteProvider {
                     _device_description: client_info.client_info.clone(),
                     device_unique_identifier: state.get_device_id(),
                     _local_user_id: hex::encode(state.get_md_lu()),
+                    serial_number: self.serial_number.clone(),
                     generated_at: SystemTime::now(),
                 };
 
@@ -586,8 +622,13 @@ impl RemoteV3AnisetteProvider {
             }
             // "ADI Login error: -45061" from the Windows-ADI servers,
             // "provision.adi.ADIException: not provisioned (-45061)" from the
-            // Android-ADI ones.
-            AnisetteHeaders::GetHeadersError { message } if message.contains("-45061") => {
+            // Android-ADI ones. -45062/-45001 are the same stale/foreign
+            // identity refusals from Apple's ADI library.
+            AnisetteHeaders::GetHeadersError { message }
+                if ["-45061", "-45062", "-45001"]
+                    .iter()
+                    .any(|code| message.contains(code)) =>
+            {
                 Err(report!(SideloadError::AnisetteNotProvisioned)
                     .attach(message)
                     .into())
@@ -619,6 +660,10 @@ impl RemoteV3AnisetteProvider {
         headers.insert(
             "X-Mme-Device-Id",
             HeaderValue::from_str(&state.get_device_id())?,
+        );
+        headers.insert(
+            "X-Apple-I-SRL-NO",
+            HeaderValue::from_static(crate::anisette::FALLBACK_SERIAL_NUMBER),
         );
 
         Ok(headers)
@@ -844,10 +889,11 @@ mod tests {
     fn a_server_made_client_is_kept() {
         let used = client_info_to_use(&info(WINDOWS_CLIENT_INFO, "akd/1.0 CFNetwork/808.1.4"));
         assert_eq!(used.client_info, WINDOWS_CLIENT_INFO);
-        // A Mac-ADI server that names a current Mac of its own.
+        // A Mac-ADI server that names a current Mac of its own, normalized to
+        // the spelling Apple's GSA edge accepts.
         let mac = "<Mac14,2> <macOS;14.6;23G80> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
         let used = client_info_to_use(&info(mac, ""));
-        assert_eq!(used.client_info, mac);
+        assert_eq!(used.client_info, mac.replace("<macOS;", "<Mac OS X;"));
         assert_eq!(used.user_agent, AKD_USER_AGENT);
         let used = client_info_to_use(&info(mac, "akd/1.0 CFNetwork/1568 Darwin/24.0.0"));
         assert_eq!(used.user_agent, "akd/1.0 CFNetwork/1568 Darwin/24.0.0");

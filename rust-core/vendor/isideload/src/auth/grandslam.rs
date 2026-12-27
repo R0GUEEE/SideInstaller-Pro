@@ -9,7 +9,11 @@ use rootcause::prelude::*;
 use std::time::Duration;
 use tracing::{debug, warn};
 
-use crate::{SideloadError, anisette::AnisetteClientInfo, util::plist::PlistDataExtract};
+use crate::{
+    SideloadError,
+    anisette::{AnisetteClientInfo, FALLBACK_SERIAL_NUMBER, normalize_client_info},
+    util::plist::PlistDataExtract,
+};
 
 const APPLE_ROOT: &[u8] = include_bytes!("./apple_root.der");
 const URL_BAG: &str = "https://gsa.apple.com/grandslam/GsService2/lookup";
@@ -33,7 +37,12 @@ const URL_BAG: &str = "https://gsa.apple.com/grandslam/GsService2/lookup";
 ///   Mac on those pages alone is a mix Apple can close. `AppleAccount` falls
 ///   back to the Mac on a bare 403.
 const MAC_CLIENT_INFO: &str =
-    "<Mac15,7> <macOS;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+    "<Mac15,7> <Mac OS X;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+
+/// What Apple's GrandSlam/Xcode client sends since late 2026 (SideSign PR #13).
+const CLIENT_APP_NAME: &str = "Xcode";
+const CLIENT_BUNDLE_ID: &str = "com.apple.dt.Xcode";
+const XCODE_VERSION: &str = "26.0 (26A242)";
 
 /// The URL-bag entries this crate uses.
 const BAG_KEYS: [&str; 5] = [
@@ -107,7 +116,14 @@ impl GrandSlam {
             .headers(base_headers)
             .send()
             .await
-            .context("Failed to fetch URL Bag")?
+            .context("Failed to fetch URL Bag")?;
+        if resp.status().is_server_error() {
+            bail!(
+                "Apple's authentication servers are temporarily unavailable (HTTP {}); try again in a few minutes",
+                resp.status()
+            );
+        }
+        let resp = resp
             .text()
             .await
             .context("Failed to read URL Bag response text")?;
@@ -228,6 +244,12 @@ impl GrandSlam {
             tokio::time::sleep(*delay).await;
         };
 
+        if response.status().is_server_error() {
+            bail!(
+                "Apple's authentication servers are temporarily unavailable (HTTP {}); try again in a few minutes",
+                response.status()
+            );
+        }
         let resp = response
             .error_for_status()
             .context("Received error response from grandslam")?
@@ -265,16 +287,28 @@ impl GrandSlam {
         }
         headers.insert(
             "X-Mme-Client-Info",
-            HeaderValue::from_str(&client_info.client_info)?,
+            HeaderValue::from_str(&normalize_client_info(&client_info.client_info))?,
         );
         headers.insert(
             "User-Agent",
             HeaderValue::from_str(&client_info.user_agent)?,
         );
-        headers.insert("X-Xcode-Version", HeaderValue::from_static("14.2 (14C18)"));
+        headers.insert("X-Xcode-Version", HeaderValue::from_static(XCODE_VERSION));
         headers.insert(
             "X-Apple-App-Info",
             HeaderValue::from_static("com.apple.gs.xcode.auth"),
+        );
+        headers.insert(
+            "X-Apple-Client-App-Name",
+            HeaderValue::from_static(CLIENT_APP_NAME),
+        );
+        headers.insert(
+            "X-Apple-I-Client-Bundle-Id",
+            HeaderValue::from_static(CLIENT_BUNDLE_ID),
+        );
+        headers.insert(
+            "X-Apple-I-SRL-NO",
+            HeaderValue::from_static(FALLBACK_SERIAL_NUMBER),
         );
 
         Ok(headers)
@@ -379,6 +413,26 @@ mod client_info_tests {
         assert_eq!(page(false, false), WINDOWS);
         assert_eq!(page(true, true), MAC_CLIENT_INFO);
         assert_eq!(page(false, true), MAC_CLIENT_INFO);
+    }
+
+    #[test]
+    fn xcode_client_headers_and_macos_normalization() {
+        let client_info = AnisetteClientInfo {
+            client_info: "<MacBookPro18,3> <macOS;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>".into(),
+            user_agent: "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)".into(),
+        };
+        let headers = GrandSlam::base_headers(&client_info, false).unwrap();
+        assert_eq!(
+            headers["X-Mme-Client-Info"],
+            "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+        );
+        assert_eq!(headers["X-Apple-Client-App-Name"], "Xcode");
+        assert_eq!(headers["X-Apple-I-Client-Bundle-Id"], "com.apple.dt.Xcode");
+        assert_eq!(headers["X-Xcode-Version"], super::XCODE_VERSION);
+        assert_eq!(headers["X-Apple-I-SRL-NO"], super::FALLBACK_SERIAL_NUMBER);
+        assert_eq!(headers["X-Apple-App-Info"], "com.apple.gs.xcode.auth");
+
+        assert!(!MAC_CLIENT_INFO.contains("<macOS;"));
     }
 
     #[test]
