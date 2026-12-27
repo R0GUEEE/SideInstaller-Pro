@@ -92,6 +92,11 @@ impl Bundle {
         })
     }
 
+    /// Drop cached child extensions after their directory was removed.
+    pub fn clear_app_extensions(&mut self) {
+        self.app_extensions.clear();
+    }
+
     /// Sets `CFBundleIdentifier`, and permits every background task identifier
     /// declared under the old bundle identifier under the new one as well.
     ///

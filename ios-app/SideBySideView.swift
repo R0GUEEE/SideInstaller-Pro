@@ -792,7 +792,7 @@ final class SideBySideManager: ObservableObject {
         var error: UnsafeMutablePointer<CChar>?
         // SideInstaller has no use for a bundled pairing file, or for more
         // memory; it gets its app group like any app.
-        let rc = si_sign_ipa(session, ipa, udid, deviceName, nil, 0, 1, &signed, &error)
+        let rc = si_sign_ipa(session, ipa, udid, deviceName, nil, 0, 1, nil, &signed, &error)
         if rc == 0 {
             let path = signed.map { String(cString: $0) } ?? ""
             signed.map { si_string_free($0) }

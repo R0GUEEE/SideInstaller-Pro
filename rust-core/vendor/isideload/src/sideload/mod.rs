@@ -6,4 +6,6 @@ pub mod cert_identity;
 pub mod install;
 pub mod sideloader;
 pub mod sign;
-pub use builder::{SideloaderBuilder, TeamSelection};
+pub use builder::{
+    ExtensionsBehaviorChoice, MaxCertsBehavior, SideloaderBuilder, SignOptions, TeamSelection,
+};

@@ -4,6 +4,10 @@ All notable changes to SideInstaller are documented here.
 
 ## Unreleased
 
+### Added
+- **SideStore-style signing customization, delivered to the signature.** Entered entitlements now go into the signed bundle's entitlements (not just its archived `.xcent`), alongside a custom App ID, a custom `.mobileprovision` override, and an extension policy: each extension gets its own App ID, reuses the main app's profile (saving the free account's 10-App-ID quota), or is removed. Multi-team Apple IDs now show a team picker at sign-in and remember the choice.
+- **Certificate auto-renewal and expiry warning.** When Apple returns error 7460 (maximum development certificates), the signer revokes an older certificate and retries instead of failing; a daily local warning fires when the signing certificate is within 7 days of expiry.
+
 ### Fixed
 - **Apple ID sign-in works again after Apple's GrandSlam change.** Apple's auth edge started returning HTTP 503 to `<macOS;` in `X-Mme-Client-Info` before reading credentials. SideInstaller now reports the same Mac as `<Mac OS X;`, sends the Xcode client headers Apple requires (`X-Apple-Client-App-Name`, `X-Apple-I-Client-Bundle-Id`, `X-Xcode-Version`, a non-zero `X-Apple-I-SRL-NO`, and `capp` in the request body), and clears a stale or foreign `adi.pb` and retries once fresh when Apple rejects it with an ADI error. A 5xx from Apple now surfaces as a clear temporary-outage message instead of an HTML parse error. The same fix is applied to `ish/sideinstaller.py`.
 

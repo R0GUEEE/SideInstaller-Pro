@@ -28,6 +28,7 @@ struct InstallSigningPanel: View {
     @State private var iapNote: String?
     /// The pairing-file sheet.
     @State private var showPairing = false
+    @State private var showProfileImporter = false
 
     var body: some View {
         Group {
@@ -40,6 +41,15 @@ struct InstallSigningPanel: View {
         .sheet(isPresented: $showBrowser) { TweakBrowserView(store: config) }
         .sheet(isPresented: $showLibrary) { TweakLibraryView() }
         .sheet(isPresented: $showPairing) { PairingOptionsSheet(engine: engine) }
+        .fileImporter(isPresented: $showProfileImporter, allowedContentTypes: [.data],
+                      allowsMultipleSelection: false) { result in
+            guard let url = try? result.get().first else { return }
+            guard url.startAccessingSecurityScopedResource() else { return }
+            let data = try? Data(contentsOf: url)
+            url.stopAccessingSecurityScopedResource()
+            config.config.profileOverride = data
+            config.config.profileOverrideName = data == nil ? nil : url.lastPathComponent
+        }
     }
 
     /// Everything about the bundle being signed: what it's called, what it
@@ -107,6 +117,26 @@ struct InstallSigningPanel: View {
             field(L("Bundle ID"), prompt: engine.buildIdentity?.bundleID, text: Binding(
                 get: { config.config.bundleIdentifier },
                 set: { config.config.bundleIdentifier = $0 }), mono: true)
+            field(L("Custom App ID"), prompt: L("derived from Bundle ID"), text: Binding(
+                get: { config.config.customAppID },
+                set: { config.config.customAppID = $0 }), mono: true)
+            HStack(spacing: 8) {
+                Button { showProfileImporter = true } label: {
+                    Label(config.config.profileOverrideName.map { L("Profile: %@", $0) }
+                          ?? L("Use a custom provisioning profile"),
+                          systemImage: config.config.profileOverride == nil ? "doc.badge.plus" : "doc.checkmark")
+                        .font(.caption)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                if config.config.profileOverride != nil {
+                    Button(L("Clear")) {
+                        config.config.profileOverride = nil
+                        config.config.profileOverrideName = nil
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            }
             Text(L("A field left empty keeps the build's own value, shown greyed. Nothing is written into the configuration until you type: an untouched import reaches the signer exactly as it was published."))
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
@@ -138,6 +168,23 @@ struct InstallSigningPanel: View {
         let items = engine.buildExtensions
         return VStack(alignment: .leading, spacing: 8) {
             group(L("Extensions"), systemImage: "puzzlepiece.extension")
+            if !items.isEmpty {
+                Picker(L("Signing"), selection: Binding(
+                    get: { config.config.stripExtensions ? 2 : (config.config.reuseMainProfile ? 1 : 0) },
+                    set: { value in
+                        config.config.stripExtensions = value == 2
+                        config.config.reuseMainProfile = value == 1
+                    })) {
+                    Text(L("Own App IDs")).tag(0)
+                    Text(L("Reuse main")).tag(1)
+                    Text(L("Remove")).tag(2)
+                }
+                .pickerStyle(.segmented)
+                Text(L("Own App IDs registers one per extension (up to the free account's 10). Reuse main signs them with the app's profile and saves quota; Remove drops them."))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if items.isEmpty {
                 Text(L("This build has no app extensions."))
                     .font(.caption2)

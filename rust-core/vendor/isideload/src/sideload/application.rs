@@ -222,22 +222,44 @@ impl Application {
         Ok(())
     }
 
+    /// Delete every `PlugIns` extension from the extracted `.app`, for the
+    /// `RemoveExtensions` policy (matches SideStore's RemoveAppExtensionsOperation
+    /// for apps whose widgets/extensions burn the free account's App ID quota).
+    pub fn remove_extensions(&mut self) -> Result<usize, Report> {
+        let plugins = self.bundle.bundle_dir.join("PlugIns");
+        if !plugins.is_dir() {
+            return Ok(0);
+        }
+        let count = std::fs::read_dir(&plugins)
+            .context("Failed to read PlugIns")?
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().extension().and_then(|x| x.to_str()) == Some("appex"))
+            .count();
+        std::fs::remove_dir_all(&plugins).context("Failed to remove PlugIns")?;
+        self.bundle.clear_app_extensions();
+        info!("Removed {count} app extension(s)");
+        Ok(count)
+    }
+
     /// Register a distinct App ID for the main app and every retained extension.
     /// Each executable bundle needs a provisioning profile authorizing its identity.
     ///
     /// When the team's profiles are wildcard ones (`TEAM.*`), every App ID is
     /// already covered and nothing is registered: a free Apple ID has ten, and
     /// a wildcard team profile would use one per extension for nothing.
+    /// `only_main` (ReuseMain) skips extension App IDs entirely.
     pub async fn register_app_ids(
         &self,
         dev_session: &mut DeveloperSession,
         team: &DeveloperTeam,
         wildcard_covers_all: bool,
+        only_main: bool,
     ) -> Result<Vec<AppId>, Report> {
         let nested = self.bundle.collect_nested_bundles();
         let bundles_with_app_id: Vec<_> = std::iter::once(&self.bundle)
             .chain(nested.iter().filter(|bundle| {
-                bundle.bundle_dir.extension().and_then(|e| e.to_str()) == Some("appex")
+                !only_main
+                    && bundle.bundle_dir.extension().and_then(|e| e.to_str()) == Some("appex")
             }))
             .collect();
 

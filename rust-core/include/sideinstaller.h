@@ -132,6 +132,33 @@ int32_t si_apple_signin(const char *apple_id,
                         char **out_summary,
                         char **out_error);
 
+// As si_apple_signin, but selects the developer team `team_id` (NULL/empty for
+// the first team) when the Apple ID belongs to more than one team.
+int32_t si_apple_signin_with_team(const char *apple_id,
+                                  const char *password,
+                                  const char *anisette_url,
+                                  const char *machine_name,
+                                  const char *storage_dir,
+                                  int32_t remember_session,
+                                  const char *team_id,
+                                  SITwoFactorCb twofa_cb,
+                                  void *ctx,
+                                  SignSession **out_session,
+                                  char **out_summary,
+                                  char **out_error);
+
+// List the developer teams on an Apple ID as a JSON array of {team_id, name,
+// type, status}. Reuses the saved developer session, so calling this before
+// si_apple_signin does not ask for 2FA twice. Free with si_string_free.
+int32_t si_signing_teams(const char *apple_id,
+                         const char *password,
+                         const char *anisette_url,
+                         const char *storage_dir,
+                         SITwoFactorCb twofa_cb,
+                         void *ctx,
+                         char **out_json,
+                         char **out_error);
+
 // Sign the IPA at ipa_path. BLOCKS. On success *out_signed_path is the signed
 // .app bundle path (in a temp dir). Registers App ID + provisioning profile and
 // retrieves/creates the dev certificate internally. `udid` (with the friendly
@@ -147,7 +174,10 @@ int32_t si_apple_signin(const char *apple_id,
 // requested, so the signed app carries that entitlement (Madeira needs it).
 // `app_group` is non-zero for every app but one that renews its own profile
 // (Madeira): zero leaves its App IDs without an app group, which an App ID it
-// registers again later wouldn't have either.
+// registers again later wouldn't have either. `options_json` is an optional
+// JSON object: `custom_app_id`, `profile_override` (path to a .mobileprovision),
+// `extensions_behavior` ("RegisterAll" / "ReuseMain" / "RemoveExtensions"), and
+// `entitlements` (scope -> entitlement dictionary; null removes a key).
 int32_t si_sign_ipa(SignSession *session,
                     const char *ipa_path,
                     const char *udid,
@@ -155,6 +185,7 @@ int32_t si_sign_ipa(SignSession *session,
                     const char *pairing_file_path,
                     int32_t increased_memory_limit,
                     int32_t app_group,
+                    const char *options_json,
                     char **out_signed_path,
                     char **out_error);
 

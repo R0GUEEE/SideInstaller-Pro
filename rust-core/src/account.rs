@@ -18,13 +18,14 @@ use isideload::{
     dev::app_ids::{AppIdsApi, ListAppIdsResponse},
     sideload::{
         builder::MaxCertsBehavior, cert_identity::CertificateIdentity, sideloader::Sideloader,
-        SideloaderBuilder, TeamSelection,
+        ExtensionsBehaviorChoice, SideloaderBuilder, SignOptions, TeamSelection,
     },
     util::{fs_storage::FsStorage, storage::SideloadingStorage},
 };
 
 use rootcause::Report;
 use serde::{Deserialize, Serialize};
+use serde_json::Value as JsonValue;
 use tracing::subscriber::NoSubscriber;
 
 use crate::apple_session;
@@ -231,6 +232,61 @@ pub unsafe fn apple_signin(
     out_summary: *mut *mut c_char,
     out_error: *mut *mut c_char,
 ) -> i32 {
+    apple_signin_inner(
+        apple_id, password, anisette_url, machine_name, storage_dir, remember_session, None,
+        twofa_cb, ctx, out_session, out_summary, out_error,
+    )
+}
+
+/// As [`apple_signin`], but uses the developer team `team_id` when the Apple
+/// ID belongs to more than one. NULL or empty picks the first team.
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn apple_signin_with_team(
+    apple_id: *const c_char,
+    password: *const c_char,
+    anisette_url: *const c_char,
+    machine_name: *const c_char,
+    storage_dir: *const c_char,
+    remember_session: i32,
+    team_id: *const c_char,
+    twofa_cb: TwoFactorCb,
+    ctx: *mut c_void,
+    out_session: *mut *mut SignSession,
+    out_summary: *mut *mut c_char,
+    out_error: *mut *mut c_char,
+) -> i32 {
+    let team_id = opt(team_id, "");
+    apple_signin_inner(
+        apple_id,
+        password,
+        anisette_url,
+        machine_name,
+        storage_dir,
+        remember_session,
+        (!team_id.is_empty()).then_some(team_id.as_str()),
+        twofa_cb,
+        ctx,
+        out_session,
+        out_summary,
+        out_error,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn apple_signin_inner(
+    apple_id: *const c_char,
+    password: *const c_char,
+    anisette_url: *const c_char,
+    machine_name: *const c_char,
+    storage_dir: *const c_char,
+    remember_session: i32,
+    team_id: Option<&str>,
+    twofa_cb: TwoFactorCb,
+    ctx: *mut c_void,
+    out_session: *mut *mut SignSession,
+    out_summary: *mut *mut c_char,
+    out_error: *mut *mut c_char,
+) -> i32 {
     let apple_id = opt(apple_id, "");
     let password = opt(password, "");
     let anisette_url = opt(anisette_url, "https://ani.sidestore.io");
@@ -255,29 +311,38 @@ pub unsafe fn apple_signin(
                 "Apple ID",
             )
             .await?;
-            tracing::info!("Developer session OK; building sideloader (first team)");
+            let chosen = match team_id {
+                Some(id) => teams
+                    .iter()
+                    .find(|t| t.team_id == id)
+                    .cloned()
+                    .ok_or_else(|| format!("developer team {id} is not on this Apple ID"))?,
+                None => teams
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| "no developer teams on this Apple ID".to_string())?,
+            };
+            tracing::info!(
+                "Developer session OK; using team {} ({})",
+                chosen.name.as_deref().unwrap_or("<unnamed>"),
+                chosen.team_id
+            );
 
             let mut sideloader = SideloaderBuilder::new(dev_session, apple_id.clone())
                 .team_selection(TeamSelection::First)
-                .max_certs_behavior(MaxCertsBehavior::Error)
+                // Free accounts have one active development certificate: when
+                // Apple returns 7460, revoke an older one and retry, as
+                // SideStore's CertificateProvisioningFlow does.
+                .max_certs_behavior(MaxCertsBehavior::Revoke)
                 .storage(Box::new(FsStorage::new(PathBuf::from(&storage_dir))))
                 .machine_name(machine_name.clone())
                 .build();
-            // `open` has just listed the teams, and TeamSelection::First takes
-            // the first of them, so it's handed over rather than listed again.
-            if let Some(first) = teams.into_iter().next() {
-                sideloader.set_team(first);
-            }
+            sideloader.set_team(chosen.clone());
 
-            // Surface the selected team for the summary.
-            let team = sideloader
-                .get_team()
-                .await
-                .map_err(|e| format!("get_team: {}", report_text(&e)))?;
             let summary = format!(
                 "team: {} ({})",
-                team.name.as_deref().unwrap_or("<unnamed>"),
-                team.team_id
+                chosen.name.as_deref().unwrap_or("<unnamed>"),
+                chosen.team_id
             );
             Ok::<_, String>((sideloader, summary))
         })?;
@@ -308,6 +373,125 @@ pub unsafe fn apple_signin(
     }
 }
 
+/// List the developer teams on an Apple ID as a JSON array of
+/// `{team_id, name, type, status}`, without building a signing session.
+///
+/// # Safety
+/// All `*const c_char` args must be null or valid C strings; out pointers valid.
+pub unsafe fn signing_teams(
+    apple_id: *const c_char,
+    password: *const c_char,
+    anisette_url: *const c_char,
+    storage_dir: *const c_char,
+    twofa_cb: TwoFactorCb,
+    ctx: *mut c_void,
+    out_json: *mut *mut c_char,
+    out_error: *mut *mut c_char,
+) -> i32 {
+    let apple_id = opt(apple_id, "");
+    let password = opt(password, "");
+    let anisette_url = opt(anisette_url, "https://ani.sidestore.io");
+    let storage_dir = opt(storage_dir, ".");
+    let twofa = make_2fa(twofa_cb, TwoFaCtx(ctx));
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("failed to start runtime: {e}"))?;
+        rt.block_on(async {
+            let (_dev, teams) = apple_session::open(
+                &apple_id,
+                &password,
+                &anisette_url,
+                Path::new(&storage_dir),
+                true,
+                twofa,
+                "Teams",
+            )
+            .await?;
+            serde_json::to_string(&teams).map_err(|e| format!("serialize teams: {e}"))
+        })
+    }));
+
+    match result {
+        Ok(Ok(json)) => {
+            *out_json = cstr(json);
+            0
+        }
+        Ok(Err(e)) => {
+            *out_error = cstr(e);
+            1
+        }
+        Err(_) => {
+            *out_error = cstr("panic while listing teams");
+            2
+        }
+    }
+}
+
+/// Parse SideInstaller's `si_sign_ipa` options JSON into `SignOptions`.
+///
+/// `entitlements` maps a scope (`"main"`, `"*"`, or a bundle identifier) to a
+/// dictionary of entitlement values; JSON `null` means "remove this key".
+fn parse_sign_options(text: &str) -> Result<SignOptions, String> {
+    if text.trim().is_empty() {
+        return Ok(SignOptions::default());
+    }
+    #[derive(Deserialize, Default)]
+    struct RawOptions {
+        custom_app_id: Option<String>,
+        profile_override: Option<String>,
+        extensions_behavior: Option<String>,
+        #[serde(default)]
+        entitlements: std::collections::BTreeMap<String, JsonValue>,
+    }
+
+    let raw: RawOptions =
+        serde_json::from_str(text).map_err(|e| format!("invalid signing options: {e}"))?;
+    let extensions_behavior = match raw.extensions_behavior.as_deref() {
+        None | Some("RegisterAll") => ExtensionsBehaviorChoice::RegisterAll,
+        Some("ReuseMain") => ExtensionsBehaviorChoice::ReuseMain,
+        Some("RemoveExtensions") => ExtensionsBehaviorChoice::RemoveExtensions,
+        Some(other) => return Err(format!("unknown extensions_behavior: {other}")),
+    };
+    let mut entitlements = std::collections::BTreeMap::new();
+    for (scope, value) in raw.entitlements {
+        let JsonValue::Object(map) = value else {
+            return Err(format!("entitlements for {scope} must be a JSON object"));
+        };
+        let mut entries = std::collections::BTreeMap::new();
+        for (key, value) in map {
+            entries.insert(key, (!value.is_null()).then(|| json_to_plist(value)));
+        }
+        entitlements.insert(scope, entries);
+    }
+    Ok(SignOptions {
+        custom_app_id: raw.custom_app_id,
+        profile_override: raw.profile_override.map(PathBuf::from),
+        entitlements,
+        extensions_behavior,
+    })
+}
+
+fn json_to_plist(value: JsonValue) -> plist::Value {
+    match value {
+        JsonValue::Null => plist::Value::String(String::new()),
+        JsonValue::Bool(b) => plist::Value::Boolean(b),
+        JsonValue::Number(n) => n
+            .as_i64()
+            .map(|i| plist::Value::Integer(i.into()))
+            .unwrap_or_else(|| plist::Value::Real(n.as_f64().unwrap_or(0.0))),
+        JsonValue::String(s) => plist::Value::String(s),
+        JsonValue::Array(items) => {
+            plist::Value::Array(items.into_iter().map(json_to_plist).collect())
+        }
+        JsonValue::Object(map) => plist::Value::Dictionary(
+            map.into_iter().map(|(k, v)| (k, json_to_plist(v))).collect(),
+        ),
+    }
+}
+
 /// Sign the IPA at `ipa_path`, setting `*out_signed_path` to the `.app` bundle.
 ///
 /// `udid` is registered with the team before the profile is requested, or Apple
@@ -329,6 +513,7 @@ pub unsafe fn sign_ipa(
     pairing_file_path: *const c_char,
     increased_memory_limit: bool,
     app_group: bool,
+    options_json: *const c_char,
     out_signed_path: *mut *mut c_char,
     out_error: *mut *mut c_char,
 ) -> i32 {
@@ -341,6 +526,14 @@ pub unsafe fn sign_ipa(
     let udid = opt(udid, "");
     let device_name = opt(device_name, "");
     let pairing_file = altstore_pairing_file(&opt(pairing_file_path, ""));
+    let options_text = opt(options_json, "");
+    let options = match parse_sign_options(&options_text) {
+        Ok(options) => options,
+        Err(e) => {
+            *out_error = cstr(e);
+            return 1;
+        }
+    };
 
     let result = catch_unwind(AssertUnwindSafe(|| {
         session.rt.block_on(async {
@@ -363,6 +556,7 @@ pub unsafe fn sign_ipa(
             };
 
             tracing::info!("Signing IPA at {ipa_path}");
+            session.sideloader.set_sign_options(options);
             let (signed, _special) = session
                 .sideloader
                 .sign_app(

@@ -687,6 +687,20 @@ message instead of dumping Apple's HTML into a plist parse error.
 The same changes are mirrored in `ish/sideinstaller.py`, and
 `Engine.swift`'s `isAppleServiceRefusal` matches the friendly 503 message.
 
+**15. `src/sideload/` and `src/dev/teams.rs` — SideStore-style signing customization.**
+
+`SignOptions` (builder `.sign_options`) carries a `custom_app_id`, per-scope
+entitlement overrides (`"main"`, `"*"`, or a bundle identifier; `None` removes a
+key), a `.mobileprovision` `profile_override` for the main app, and
+`ExtensionsBehaviorChoice` (`RegisterAll` default, `ReuseMain`,
+`RemoveExtensions`). `sign::sign` merges the overrides into
+`BundleSigningSettings` after `check_identity` has validated the profile's App
+ID, so a custom entitlement cannot bypass the profile check. `ReuseMain` skips
+extension App IDs and signs extensions with the main profile; `RemoveExtensions`
+deletes `PlugIns` before bundle extraction. `DeveloperTeam` now derives
+`Serialize` so the app can list teams and select one on sign-in. The app also
+uses `MaxCertsBehavior::Revoke` for Apple's 7460 free-account certificate limit.
+
 ## Re-vendoring
 
 Upstream fixed change 1 its own way in `baca89d` (per-extension profiles). Since

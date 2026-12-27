@@ -10,6 +10,7 @@ use crate::{
     dev::{app_ids::Profile, teams::DeveloperTeam},
     sideload::{
         application::{Application, SpecialApp},
+        builder::{ExtensionsBehaviorChoice, SignOptions},
         cert_identity::CertificateIdentity,
     },
 };
@@ -37,8 +38,10 @@ pub fn sign(
     profiles: &std::collections::HashMap<String, Profile>,
     special: &Option<SpecialApp>,
     team: &DeveloperTeam,
+    options: &SignOptions,
+    profile_override: Option<&[u8]>,
 ) -> Result<(), Report> {
-    let profile_der: &[u8] = provisioning_profile.encoded_profile.as_ref();
+    let profile_der = profile_override.unwrap_or(provisioning_profile.encoded_profile.as_ref());
     let profile =
         ProvisioningProfile::parse(profile_der).context("Failed to parse provisioning profile")?;
     check_expiry(&profile, &provisioning_profile.name)?;
@@ -53,10 +56,17 @@ pub fn sign(
 
     let entitlements = entitlements(&profile, special, team);
     check_identity(&profile, &entitlements, app.main_bundle_id()?.as_str())?;
+    // User customizations go into the signature, not into the profile check
+    // above: a custom entitlement cannot bypass the profile's App ID check.
+    let signing_entitlements = apply_entitlement_overrides(entitlements, options, "main");
 
     clear_old_signatures(app)?;
 
-    let mut settings = BundleSigningSettings::new(&team.team_id, entitlements.clone(), Some(&signer));
+    let mut settings = BundleSigningSettings::new(
+        &team.team_id,
+        signing_entitlements,
+        Some(&signer),
+    );
     settings.embedded_mobileprovision = Some(profile_der);
     let mut signed_bundle_ids = BTreeSet::new();
     signed_bundle_ids.insert(app.main_bundle_id()?);
@@ -73,6 +83,12 @@ pub fn sign(
         let Some(bundle_id) = bundle.bundle_identifier() else {
             continue;
         };
+        // ReuseMain signs every extension with the main app's profile and
+        // entitlements (SideStore's "use main profile", iLoader 2.4.0), so no
+        // extension-specific profile or entitlement entry is needed.
+        if options.extensions_behavior == ExtensionsBehaviorChoice::ReuseMain {
+            continue;
+        }
         if let Some(first) = seen.get(bundle_id) {
             bail!(
                 "{} and {} both carry the bundle identifier {bundle_id}; only one can be signed for it",
@@ -93,8 +109,10 @@ pub fn sign(
         signed_bundle_ids.insert(bundle_id.to_string());
         settings.embedded_mobileprovisions_by_bundle_id
             .insert(bundle_id.to_string(), extension_der);
-        settings.entitlements_by_bundle_id
-            .insert(bundle_id.to_string(), parsed.entitlements().clone());
+        settings.entitlements_by_bundle_id.insert(
+            bundle_id.to_string(),
+            apply_entitlement_overrides(parsed.entitlements().clone(), options, bundle_id),
+        );
     }
 
     // A `.appex` outside PlugIns (an SDK's helper inside `Frameworks/`) gets
@@ -279,6 +297,31 @@ fn clear_old_signatures(app: &Application) -> Result<(), Report> {
         }
     }
     Ok(())
+}
+
+/// Merge user-entered entitlements into the ones a profile grants for `scope`
+/// (`"main"` or a bundle identifier). `"*"` applies to every bundle. A `None`
+/// value removes a key.
+fn apply_entitlement_overrides(
+    mut entitlements: Dictionary,
+    options: &SignOptions,
+    scope: &str,
+) -> Dictionary {
+    for key in ["*", scope] {
+        if let Some(overrides) = options.entitlements.get(key) {
+            for (entitlement, value) in overrides {
+                match value {
+                    Some(value) => {
+                        entitlements.insert(entitlement.clone(), value.clone());
+                    }
+                    None => {
+                        entitlements.remove(entitlement);
+                    }
+                }
+            }
+        }
+    }
+    entitlements
 }
 
 /// The profile's entitlements, plus the keychain groups LiveContainer needs.

@@ -9,7 +9,7 @@ use crate::{
     sideload::{
         TeamSelection,
         application::{Application, SpecialApp},
-        builder::MaxCertsBehavior,
+        builder::{ExtensionsBehaviorChoice, MaxCertsBehavior, SignOptions},
         cert_identity::CertificateIdentity,
         sign,
     },
@@ -30,15 +30,16 @@ pub struct Sideloader {
     machine_name: String,
     apple_email: String,
     max_certs_behavior: MaxCertsBehavior,
-    //extensions_behavior: ExtensionsBehavior,
     delete_app_after_install: bool,
     team: Option<DeveloperTeam>,
+    sign_options: SignOptions,
 }
 
 impl Sideloader {
     /// Construct a new `Sideloader` instance with the provided configuration
     ///
     /// See [`crate::sideload::SideloaderBuilder`] for more details and a more convenient way to construct a `Sideloader`.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         dev_session: DeveloperSession,
         apple_email: String,
@@ -46,8 +47,8 @@ impl Sideloader {
         max_certs_behavior: MaxCertsBehavior,
         machine_name: String,
         storage: Box<dyn SideloadingStorage>,
-        //extensions_behavior: ExtensionsBehavior,
         delete_app_after_install: bool,
+        sign_options: SignOptions,
     ) -> Self {
         Sideloader {
             team_selection,
@@ -56,9 +57,9 @@ impl Sideloader {
             machine_name,
             apple_email,
             max_certs_behavior,
-            //extensions_behavior,
             delete_app_after_install,
             team: None,
+            sign_options,
         }
     }
 
@@ -76,12 +77,12 @@ impl Sideloader {
         &mut self,
         app_path: PathBuf,
         team: Option<DeveloperTeam>,
-        // this will be replaced with proper entitlement handling later
         increased_memory_limit: bool,
         app_group: bool,
         register_device: Option<(&str, &str)>,
         pairing_file: Option<&[u8]>,
     ) -> Result<(PathBuf, Option<SpecialApp>), Report> {
+        let options = self.sign_options.clone();
         let team = match team {
             Some(t) => t,
             None => self.get_team().await?,
@@ -133,9 +134,22 @@ impl Sideloader {
                 .map_err(|e| report!("Failed to open application archive: {e}"))??;
             let special = app.get_special_app();
 
+            if options.extensions_behavior == ExtensionsBehaviorChoice::RemoveExtensions {
+                app.remove_extensions()?;
+            }
+
             let main_bundle_id = app.main_bundle_id()?;
             let main_app_name = app.main_app_name()?;
-            let main_app_id_str = format!("{}.{}", main_bundle_id, team.team_id);
+            let main_app_id_str = match options.custom_app_id.as_deref().map(str::trim) {
+                Some(custom) if !custom.is_empty() => {
+                    if custom.contains('.') {
+                        custom.to_string()
+                    } else {
+                        format!("{}.{}", custom, team.team_id)
+                    }
+                }
+                _ => format!("{}.{}", main_bundle_id, team.team_id),
+            };
             app.update_bundle_id(&main_bundle_id, &main_app_id_str)?;
 
             let group_identifier = format!(
@@ -158,7 +172,12 @@ impl Sideloader {
             }
 
             let (mut app_ids, app_group) = try_join(
-                app.register_app_ids(&mut app_id_session, &team, wildcard_covers_all),
+                app.register_app_ids(
+                    &mut app_id_session,
+                    &team,
+                    wildcard_covers_all,
+                    options.extensions_behavior == ExtensionsBehaviorChoice::ReuseMain,
+                ),
                 async {
                     if !app_group || wildcard_covers_all {
                         return Ok(None);
@@ -307,6 +326,8 @@ impl Sideloader {
             &profiles,
             &special,
             &team,
+            &options,
+            options.profile_override.as_deref(),
         )
         .context("Failed to sign app")?;
 
@@ -391,6 +412,12 @@ impl Sideloader {
             self.team = Some(team.clone());
         }
         Ok(team)
+    }
+
+    /// Apply per-sign customizations (custom App ID, entitlements, profile
+    /// override, extension policy) to this session.
+    pub fn set_sign_options(&mut self, options: SignOptions) {
+        self.sign_options = options;
     }
 
     /// Use `team` without asking Apple, for a caller that has already listed the

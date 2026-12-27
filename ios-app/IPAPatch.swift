@@ -132,9 +132,8 @@ enum IPAPatch {
         }
 
         // MARK: Entitlements
-        // The signature the installer writes carries the profile's entitlements,
-        // so these edits affect only the build's archived declarations; the
-        // vendored signer does not use them as signing entitlements.
+        // These edits also go into the signature itself (through `si_sign_ipa`'s
+        // options), alongside the archived declarations written here.
         //
         // The exceptions are keys only the app itself can declare, which no
         // Apple-issued profile carries: `com.apple.security.application-groups`

@@ -189,9 +189,17 @@ struct AppConfig: Codable, Equatable {
     var displayName = ""
     var version = ""
     var build = ""
+    /// Override the App ID registered with Apple (`TEAM.bundle.id`), instead of
+    /// deriving it from the bundle identifier.
+    var customAppID = ""
+    /// A `.mobileprovision` to embed for the main app instead of the generated one.
+    var profileOverride: Data?
+    var profileOverrideName: String?
+    /// Sign extensions with the main app's profile and App ID, saving quota.
+    var reuseMainProfile = false
     /// Extra or replacement top-level keys in the app's `Info.plist`.
     var plistEdits: [PlistEdit] = []
-    /// Keys written into the app's archived entitlements file.
+    /// Keys written into the app's archived entitlements file and signature.
     var entitlements: [PlistEdit] = []
     /// `PlugIns` entries to leave out, by their bundle's name (`Widget.appex`).
     var disabledExtensions: [String] = []
@@ -263,6 +271,7 @@ struct AppConfig: Codable, Equatable {
     var isActive: Bool {
         !bundleIdentifier.trimmed.isEmpty || !displayName.trimmed.isEmpty
             || !version.trimmed.isEmpty || !build.trimmed.isEmpty
+            || !customAppID.trimmed.isEmpty || profileOverride != nil || reuseMainProfile
             || !plistEdits.isEmpty || !entitlements.isEmpty
             || !disabledExtensions.isEmpty || stripExtensions || stripWatchApp
             || bypassesSideloadDetection
@@ -276,6 +285,9 @@ struct AppConfig: Codable, Equatable {
         if !displayName.trimmed.isEmpty { out.append(L("Name: %@", displayName.trimmed)) }
         if !version.trimmed.isEmpty { out.append(L("Version: %@", version.trimmed)) }
         if !build.trimmed.isEmpty { out.append(L("Build: %@", build.trimmed)) }
+        if !customAppID.trimmed.isEmpty { out.append(L("App ID: %@", customAppID.trimmed)) }
+        if let name = profileOverrideName { out.append(L("Profile: %@", name)) }
+        if reuseMainProfile && !stripExtensions { out.append(L("Reuse main profile for extensions")) }
         if !plistEdits.isEmpty { out.append(L("%d plist keys", plistEdits.count)) }
         if !entitlements.isEmpty { out.append(L("%d entitlements", entitlements.count)) }
         if stripExtensions { out.append(L("All extensions removed")) }

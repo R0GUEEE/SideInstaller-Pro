@@ -1208,6 +1208,11 @@ final class Engine: ObservableObject {
         var appleRefusals = AnisetteServer.AppleRefusals(servers: anisetteServers)
         var appleUnreachable = 0
 
+        // Multi-team Apple IDs pick their developer team once, before trying
+        // anisette servers; the saved session makes listing and signing one 2FA.
+        let chosenTeamID = await selectedTeamID(for: id, pw: pw,
+                                                ani: servers.first ?? "", dir: dir)
+
         for (idx, ani) in servers.enumerated() {
             try Task.checkCancellation()
             let name = anisetteName(for: ani)
@@ -1224,7 +1229,8 @@ final class Engine: ObservableObject {
             }
             do {
                 let summary = try await onSignQueue {
-                    try self.performSignIn(id: id, pw: pw, ani: ani, dir: dir, run: run)
+                    try self.performSignIn(id: id, pw: pw, ani: ani, dir: dir,
+                                           run: run, teamID: chosenTeamID)
                 }
                 anisetteSignedIn(ani)
                 signInStatus = "signed in (\(summary))"
@@ -1333,7 +1339,7 @@ final class Engine: ObservableObject {
 
     /// One sign-in attempt against a specific anisette server.
     private func performSignIn(id: String, pw: String, ani: String, dir: String,
-                               run: Int? = nil) throws -> String {
+                               run: Int? = nil, teamID: String? = nil) throws -> String {
         defer { endTwoFactor() }
         log("Apple ID sign-in for \(LogRedactor.maskAppleID(id)) via anisette \(Self.oneLine(ani)) …")
         var session: OpaquePointer?
@@ -1344,9 +1350,9 @@ final class Engine: ObservableObject {
         let context = run.flatMap { UnsafeMutableRawPointer(bitPattern: $0 + 1) }
         // 1 = save and reuse the developer session, so repeat sign-ins skip
         // Apple authentication until the token expires.
-        let rc = si_apple_signin(id, pw, ani, "SideInstaller", dir, 1,
-                                 twoFactorCallback, context,
-                                 &session, &summary, &error)
+        let rc = si_apple_signin_with_team(id, pw, ani, "SideInstaller", dir, 1,
+                                           teamID, twoFactorCallback, context,
+                                           &session, &summary, &error)
         if rc == 0 {
             if let old = self.signSession { si_sign_session_free(old) }
             self.signSession = session
@@ -1361,6 +1367,86 @@ final class Engine: ObservableObject {
             error.map { si_string_free($0) }
             throw EngineError.message(msg)
         }
+    }
+
+    /// One developer team returned by `si_signing_teams`.
+    private struct SigningTeam: Decodable {
+        let teamId: String
+        let name: String?
+        let type: String?
+        let status: String?
+    }
+
+    /// Remembered team for a multi-team Apple ID, asked once when needed.
+    /// `si_signing_teams` reuses the saved developer session, so the 2FA prompt
+    /// happens once for both the listing and the sign-in that follows.
+    @MainActor
+    private func selectedTeamID(for id: String, pw: String, ani: String, dir: String) async -> String? {
+        let key = "signing.team.\(id.lowercased())"
+        if let saved = UserDefaults.standard.string(forKey: key), !saved.isEmpty {
+            return saved
+        }
+        let listed = try? await onSignQueue { () -> (Int32, String?, String?) in
+            var json: UnsafeMutablePointer<CChar>?
+            var error: UnsafeMutablePointer<CChar>?
+            let rc = si_signing_teams(id, pw, ani, dir, twoFactorCallback, nil, &json, &error)
+            let jsonText = json.map { String(cString: $0) }
+            let errText = error.map { String(cString: $0) }
+            json.map { si_string_free($0) }
+            error.map { si_string_free($0) }
+            return (rc, jsonText, errText)
+        }
+        guard let listed, listed.0 == 0, let jsonText = listed.1,
+              let teams = try? JSONDecoder().decode(
+                  [SigningTeam].self, from: Data(jsonText.utf8)
+              ),
+              teams.count > 1 else {
+            if let listed, listed.0 != 0 {
+                log("Could not list developer teams: \(Self.oneLine(listed.2 ?? "rc=\(listed.0)"))")
+            }
+            return nil
+        }
+        let choice = await promptForTeam(teams)
+        if let choice {
+            UserDefaults.standard.set(choice, forKey: key)
+            log("Using developer team \(choice)")
+        }
+        return choice
+    }
+
+    private func promptForTeam(_ teams: [SigningTeam]) async -> String? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async {
+                guard let presenter = Self.topViewController() else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let sheet = UIAlertController(title: L("Choose a developer team"),
+                                              message: L("This Apple ID belongs to more than one team."),
+                                              preferredStyle: .actionSheet)
+                for team in teams {
+                    let label = "\(team.name ?? L("Team")) (\(team.teamId))"
+                    sheet.addAction(UIAlertAction(title: label, style: .default) { _ in
+                        continuation.resume(returning: team.teamId)
+                    })
+                }
+                sheet.addAction(UIAlertAction(title: L("Cancel"), style: .cancel) { _ in
+                    continuation.resume(returning: nil)
+                })
+                sheet.popoverPresentationController?.sourceView = presenter.view
+                presenter.present(sheet, animated: true)
+            }
+        }
+    }
+
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap { $0.windows }.first { $0.isKeyWindow }
+        var controller = window?.rootViewController
+        while let presented = controller?.presentedViewController {
+            controller = presented
+        }
+        return controller
     }
 
     /// Parses the 10-character team ID from a summary like "team: Name (ABCDE12345)".
@@ -2048,13 +2134,15 @@ final class Engine: ObservableObject {
         let pairingPath = pairingFilePath ?? PairingController.pairingFilePath()
         let source = downloadedSource ?? installSource
         let requestExtraMemory = extraMemory
+        let signOptions = signOptionsJSON()
         setStep(.sign, .active)
         do {
             let path = try await onSignQueue {
                 try self.performSign(session: session, ipa: ipa, udid: udid, deviceName: name,
                                      pairingFilePath: pairingPath,
                                      forMadeira: source == .madeira || Self.isMadeira(ipaPath: ipa),
-                                     extraMemory: requestExtraMemory)
+                                     extraMemory: requestExtraMemory,
+                                     optionsJSON: signOptions)
             }
             signedAppPath = path
             // Read the app's name from the signed bundle (imported IPAs have none before this).
@@ -2092,7 +2180,8 @@ final class Engine: ObservableObject {
     /// app group. Madeira renews its own profile and registers its App ID again
     /// when it runs out; it can restore the first on a new App ID, not the second.
     private func performSign(session: OpaquePointer, ipa: String, udid: String, deviceName: String,
-                             pairingFilePath: String, forMadeira: Bool, extraMemory: Bool) throws -> String {
+                             pairingFilePath: String, forMadeira: Bool, extraMemory: Bool,
+                             optionsJSON: String? = nil) throws -> String {
         log("Signing \(ipa) …")
         if forMadeira {
             log("Signing for Madeira: Increased Memory Limit on its App ID (it shows as Memory+), and no app group.")
@@ -2104,7 +2193,8 @@ final class Engine: ObservableObject {
         var signed: UnsafeMutablePointer<CChar>?
         var error: UnsafeMutablePointer<CChar>?
         let rc = si_sign_ipa(session, ipa, udid, deviceName, pairingFilePath,
-                             increasedMemory ? 1 : 0, forMadeira ? 0 : 1, &signed, &error)
+                             increasedMemory ? 1 : 0, forMadeira ? 0 : 1,
+                             optionsJSON, &signed, &error)
         if rc == 0 {
             let path = signed.map { String(cString: $0) } ?? ""
             signed.map { si_string_free($0) }
@@ -2140,6 +2230,40 @@ final class Engine: ObservableObject {
         for line in audit.summary { log("  \(line)") }
         for note in audit.notes { log("  \(note)") }
         for problem in audit.problems { log("⚠️ \(problem)") }
+    }
+
+    /// Signing customizations for `si_sign_ipa`, from the build's configuration.
+    /// Entitlements entered in the editor go into the signature itself, not just
+    /// into the archive's `archived-expanded-entitlements.xcent`.
+    @MainActor
+    private func signOptionsJSON() -> String? {
+        let config = AppConfigStore.shared.config
+        var options: [String: Any] = [:]
+        let customAppID = config.customAppID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !customAppID.isEmpty {
+            options["custom_app_id"] = customAppID
+        }
+        if let override = config.profileOverride {
+            let path = FileManager.default.temporaryDirectory
+                .appendingPathComponent("sideinstaller-profile-override.mobileprovision")
+            if (try? override.write(to: path)) != nil {
+                options["profile_override"] = path.path
+            }
+        }
+        options["extensions_behavior"] = config.stripExtensions ? "RemoveExtensions"
+            : (config.reuseMainProfile ? "ReuseMain" : "RegisterAll")
+        var main: [String: Any] = [:]
+        for edit in config.entitlements {
+            let key = edit.key.trimmingCharacters(in: .whitespaces)
+            guard !key.isEmpty, let value = edit.object else { continue }
+            main[key] = value
+        }
+        if !main.isEmpty {
+            options["entitlements"] = ["main": main]
+        }
+        guard !options.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: options) else { return nil }
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// Applies the App configuration to a custom `.ipa` in place, before it's

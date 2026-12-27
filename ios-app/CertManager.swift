@@ -166,6 +166,7 @@ final class CertManager: ObservableObject {
                 let list = try await onQueue { try self.performList() }
                 certs = list
                 hasLoaded = true
+                AutoResign.warnIfSigningCertificateExpiring(list)
                 engine.log("Certificates: \(list.count) iOS development certificate(s).")
                 isWorking = false
                 then?()

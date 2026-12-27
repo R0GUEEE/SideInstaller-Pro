@@ -142,12 +142,64 @@ pub unsafe extern "C" fn si_apple_signin(
     )
 }
 
+/// As `si_apple_signin`, but selects the developer team `team_id` (NULL or empty
+/// for the first team). For Apple IDs with more than one team.
+///
+/// # Safety
+/// See `account::apple_signin_with_team`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn si_apple_signin_with_team(
+    apple_id: *const c_char,
+    password: *const c_char,
+    anisette_url: *const c_char,
+    machine_name: *const c_char,
+    storage_dir: *const c_char,
+    remember_session: i32,
+    team_id: *const c_char,
+    twofa_cb: TwoFactorCb,
+    ctx: *mut c_void,
+    out_session: *mut *mut SignSession,
+    out_summary: *mut *mut c_char,
+    out_error: *mut *mut c_char,
+) -> i32 {
+    account::apple_signin_with_team(
+        apple_id, password, anisette_url, machine_name, storage_dir, remember_session, team_id,
+        twofa_cb, ctx, out_session, out_summary, out_error,
+    )
+}
+
+/// List the developer teams on an Apple ID as JSON. Reuses the saved developer
+/// session, so calling this before `si_apple_signin` doesn't ask for 2FA twice.
+///
+/// # Safety
+/// See `account::signing_teams`.
+#[no_mangle]
+pub unsafe extern "C" fn si_signing_teams(
+    apple_id: *const c_char,
+    password: *const c_char,
+    anisette_url: *const c_char,
+    storage_dir: *const c_char,
+    twofa_cb: TwoFactorCb,
+    ctx: *mut c_void,
+    out_json: *mut *mut c_char,
+    out_error: *mut *mut c_char,
+) -> i32 {
+    account::signing_teams(
+        apple_id, password, anisette_url, storage_dir, twofa_cb, ctx, out_json, out_error,
+    )
+}
+
 /// Sign the IPA at `ipa_path`, returning the `.app` bundle's path. Blocks.
 /// `udid` is registered with the team first; pass NULL to skip that.
 /// `pairing_file_path` goes into AltStore's bundle; pass NULL for none.
 /// A non-zero `increased_memory_limit` enables that capability on the app's
 /// App IDs first, so the profile grants it. A zero `app_group` leaves them
 /// without an app group, for an app that renews its own profile.
+///
+/// `options_json` is an optional JSON object: `custom_app_id`, `profile_override`,
+/// `extensions_behavior` (`RegisterAll` / `ReuseMain` / `RemoveExtensions`), and
+/// `entitlements` (scope → entitlement dictionary; `null` removes a key).
 ///
 /// # Safety
 /// See `account::sign_ipa`.
@@ -161,6 +213,7 @@ pub unsafe extern "C" fn si_sign_ipa(
     pairing_file_path: *const c_char,
     increased_memory_limit: i32,
     app_group: i32,
+    options_json: *const c_char,
     out_signed_path: *mut *mut c_char,
     out_error: *mut *mut c_char,
 ) -> i32 {
@@ -172,6 +225,7 @@ pub unsafe extern "C" fn si_sign_ipa(
         pairing_file_path,
         increased_memory_limit != 0,
         app_group != 0,
+        options_json,
         out_signed_path,
         out_error,
     )

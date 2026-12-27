@@ -3,9 +3,9 @@ use crate::dev::{
     device_type::{DeveloperDeviceType::*, dev_url},
 };
 use rootcause::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct DeveloperTeam {
     pub name: Option<String>,

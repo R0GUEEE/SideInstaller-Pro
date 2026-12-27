@@ -1,4 +1,8 @@
+use std::collections::BTreeMap;
 use std::fmt::Display;
+use std::path::PathBuf;
+
+use plist::Dictionary;
 
 use crate::{
     dev::{
@@ -44,46 +48,54 @@ pub enum MaxCertsBehavior {
 }
 
 /// The actual behavior choices for extensions (non-prompt variants)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ExtensionsBehaviorChoice {
     /// Use the main app id/profile for all sub-bundles
     ReuseMain,
     /// Create separate app ids/profiles for each sub-bundle
+    #[default]
     RegisterAll,
     /// Remove all sub-bundles
     RemoveExtensions,
 }
 
-// /// Behavior used when an app contains sub bundles
-// pub enum ExtensionsBehavior {
-//     /// Use the main app id/profile for all sub-bundles
-//     ReuseMain,
-//     /// Create separate app ids/profiles for each sub-bundle
-//     RegisterAll,
-//     /// Remove all sub-bundles
-//     RemoveExtensions,
-//     /// Prompt the user to choose one of the above behaviors
-//     Prompt(fn(&Vec<String>) -> ExtensionsBehaviorChoice),
-// }
+impl Display for ExtensionsBehaviorChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ReuseMain => write!(f, "reuse main profile"),
+            Self::RegisterAll => write!(f, "register all"),
+            Self::RemoveExtensions => write!(f, "remove extensions"),
+        }
+    }
+}
 
-// impl From<ExtensionsBehaviorChoice> for ExtensionsBehavior {
-//     fn from(choice: ExtensionsBehaviorChoice) -> Self {
-//         match choice {
-//             ExtensionsBehaviorChoice::ReuseMain => ExtensionsBehavior::ReuseMain,
-//             ExtensionsBehaviorChoice::RegisterAll => ExtensionsBehavior::RegisterAll,
-//             ExtensionsBehaviorChoice::RemoveExtensions => ExtensionsBehavior::RemoveExtensions,
-//         }
-//     }
-// }
+/// Per-sign customizations beyond the portal plumbing, in the spirit of
+/// SideStore's `UserCustomizationOperation` + `ResignAppOperation`.
+#[derive(Clone, Debug, Default)]
+pub struct SignOptions {
+    /// Override the main App ID (`TEAM.bundle.id`, or `bundle.id` to have the
+    /// team prefix added). Registered with Apple if it doesn't exist yet.
+    pub custom_app_id: Option<String>,
+    /// Entitlements to merge into the signature, keyed by bundle identifier,
+    /// `"main"` for the main app, or `"*"` for every bundle. A `None` (JSON
+    /// `null`) value removes the key from the profile's entitlements.
+    pub entitlements: BTreeMap<String, BTreeMap<String, Option<plist::Value>>>,
+    /// Path to a `.mobileprovision` to embed for the main app instead of the
+    /// profile Apple generates for the registered App ID.
+    pub profile_override: Option<PathBuf>,
+    /// How to handle app extensions.
+    pub extensions_behavior: ExtensionsBehaviorChoice,
+}
 
 pub struct SideloaderBuilder {
     developer_session: DeveloperSession,
     apple_email: String,
     team_selection: Option<TeamSelection>,
     max_certs_behavior: Option<MaxCertsBehavior>,
-    //extensions_behavior: Option<ExtensionsBehavior>,
     storage: Option<Box<dyn SideloadingStorage>>,
     machine_name: Option<String>,
     delete_app_after_install: bool,
+    sign_options: SignOptions,
 }
 
 impl SideloaderBuilder {
@@ -97,7 +109,7 @@ impl SideloaderBuilder {
             apple_email,
             max_certs_behavior: None,
             delete_app_after_install: true,
-            // extensions_behavior: None,
+            sign_options: SignOptions::default(),
         }
     }
 
@@ -146,6 +158,13 @@ impl SideloaderBuilder {
     //     self
     // }
 
+    /// Set per-sign customizations (custom App ID, entitlements, profile
+    /// override, extension policy).
+    pub fn sign_options(mut self, options: SignOptions) -> Self {
+        self.sign_options = options;
+        self
+    }
+
     /// Build the `Sideloader` instance with the provided configuration
     pub fn build(self) -> Sideloader {
         Sideloader::new(
@@ -156,9 +175,8 @@ impl SideloaderBuilder {
             self.machine_name.unwrap_or_else(|| "isideload".to_string()),
             self.storage
                 .unwrap_or_else(|| Box::new(crate::util::storage::new_storage())),
-            // self.extensions_behavior
-            //     .unwrap_or(ExtensionsBehavior::RegisterAll),
             self.delete_app_after_install,
+            self.sign_options,
         )
     }
 }

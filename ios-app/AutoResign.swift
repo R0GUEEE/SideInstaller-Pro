@@ -193,7 +193,26 @@ final class AutoResign: ObservableObject {
         return granted
     }
 
-    private func notify(title: String, body: String) {
+    /// One local warning per day when the certificate SideInstaller signs with
+    /// expires within 7 days, so the user can refresh before apps stop launching.
+    static func warnIfSigningCertificateExpiring(_ certs: [DevCert]) {
+        guard let cert = certs.first(where: { $0.isSigning }),
+              let expiry = cert.expiresAt else { return }
+        let days = expiry.timeIntervalSinceNow / 86_400
+        guard days > 0, days <= 7 else { return }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        let key = "certExpiryWarning.\(formatter.string(from: Date()))"
+        guard UserDefaults.standard.string(forKey: key) == nil else { return }
+        UserDefaults.standard.set(cert.id, forKey: key)
+        AutoResign.shared.notify(
+            title: L("Signing certificate expires soon"),
+            body: L("%@ expires in %ld day(s). Refresh your apps before it does.",
+                    cert.displayName, Int(ceil(days)))
+        )
+    }
+
+    func notify(title: String, body: String) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
