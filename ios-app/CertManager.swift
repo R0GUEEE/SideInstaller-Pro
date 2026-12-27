@@ -461,9 +461,10 @@ final class CertManager: ObservableObject {
         var newSession: OpaquePointer?
         var summary: UnsafeMutablePointer<CChar>?
         var error: UnsafeMutablePointer<CChar>?
-        let rc = si_cert_signin(id, pw, ani, "SideInstaller", dir,
-                                certTwoFactorCallback, nil,
-                                &newSession, &summary, &error)
+        let teamID = UserDefaults.standard.string(forKey: "signing.team.\(id.lowercased())")
+        let rc = si_cert_signin_with_team(id, pw, ani, "SideInstaller", dir, teamID,
+                                          certTwoFactorCallback, nil,
+                                          &newSession, &summary, &error)
         if rc == 0 {
             if let old = self.session { si_cert_session_free(old) }
             self.session = newSession
@@ -554,6 +555,79 @@ final class CertManager: ObservableObject {
             throw EngineError.message(L("That certificate isn't one of this Apple ID's: it has been revoked, or it belongs to another Apple ID (SideStore may be signed in with a different one). Nothing was changed."))
         }
         throw EngineError.message(L("Couldn't use that certificate: %@", msg))
+    }
+
+    // MARK: - Portal tools
+
+    /// Run a Developer Portal action on the existing certificate session.
+    @MainActor
+    func portalAction(_ payload: [String: Any]) async throws -> [String: Any] {
+        if session == nil {
+            try await signIn(id: engine.normalizedAppleID, pw: engine.applePassword)
+        }
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
+        return try await onQueue {
+            guard let session = self.session else { throw EngineError.message("Not signed in.") }
+            var json: UnsafeMutablePointer<CChar>?
+            var error: UnsafeMutablePointer<CChar>?
+            let rc = si_portal_action(session, text, &json, &error)
+            defer {
+                json.map { si_string_free($0) }
+                error.map { si_string_free($0) }
+            }
+            guard rc == 0, let json else {
+                throw EngineError.message(error.map { String(cString: $0) } ?? "rc=\(rc)")
+            }
+            let data = Data(String(cString: json).utf8)
+            let value = try JSONSerialization.jsonObject(with: data)
+            return value as? [String: Any] ?? ["value": value]
+        }
+    }
+
+    /// X.509 details for one certificate on the team.
+    @MainActor
+    func inspectCertificate(serial: String) async throws -> [String: Any] {
+        if session == nil {
+            try await signIn(id: engine.normalizedAppleID, pw: engine.applePassword)
+        }
+        return try await onQueue {
+            guard let session = self.session else { throw EngineError.message("Not signed in.") }
+            var json: UnsafeMutablePointer<CChar>?
+            var error: UnsafeMutablePointer<CChar>?
+            let rc = si_cert_inspect(session, serial, &json, &error)
+            defer {
+                json.map { si_string_free($0) }
+                error.map { si_string_free($0) }
+            }
+            guard rc == 0, let json else {
+                throw EngineError.message(error.map { String(cString: $0) } ?? "rc=\(rc)")
+            }
+            let data = Data(String(cString: json).utf8)
+            return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        }
+    }
+
+    /// Live OCSP revocation check for one certificate on the team.
+    @MainActor
+    func ocspCheck(serial: String) async throws -> [String: Any] {
+        if session == nil {
+            try await signIn(id: engine.normalizedAppleID, pw: engine.applePassword)
+        }
+        return try await onQueue {
+            guard let session = self.session else { throw EngineError.message("Not signed in.") }
+            var json: UnsafeMutablePointer<CChar>?
+            var error: UnsafeMutablePointer<CChar>?
+            let rc = si_cert_ocsp_check(session, serial, &json, &error)
+            defer {
+                json.map { si_string_free($0) }
+                error.map { si_string_free($0) }
+            }
+            guard rc == 0, let json else {
+                throw EngineError.message(error.map { String(cString: $0) } ?? "rc=\(rc)")
+            }
+            let data = Data(String(cString: json).utf8)
+            return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        }
     }
 
     // MARK: - Helpers

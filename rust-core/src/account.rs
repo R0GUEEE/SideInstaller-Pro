@@ -474,7 +474,7 @@ fn parse_sign_options(text: &str) -> Result<SignOptions, String> {
     })
 }
 
-fn json_to_plist(value: JsonValue) -> plist::Value {
+pub(crate) fn json_to_plist(value: JsonValue) -> plist::Value {
     match value {
         JsonValue::Null => plist::Value::String(String::new()),
         JsonValue::Bool(b) => plist::Value::Boolean(b),

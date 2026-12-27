@@ -7,10 +7,10 @@ use crate::dev::{
 };
 use plist_macro::plist;
 use rootcause::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tracing::info;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppGroup {
     pub name: Option<String>,

@@ -7,7 +7,7 @@ import SwiftUI
 /// live in one place.
 enum ToolDestination: String, Identifiable, Hashable {
     case device, location, keepAlive
-    case certificates, entitlements, pairing, sideBySide
+    case certificates, entitlements, developerPortal, pairing, sideBySide
     case history, storedBuilds, appFiles, injectedLibraries, inspectIPA
     case sources, tweakBrowser, tweakLibrary
     case settings, report, about
@@ -329,6 +329,11 @@ struct ToolsView: View {
                             : L("%d app(s)", entitlementsManager.apps.count),
                       image: "EntitlementsLogo",
                       destination: .entitlements),
+            ToolEntry(id: "developerPortal",
+                      title: L("Developer Portal"),
+                      detail: L("Devices, App IDs, groups, profiles, health check"),
+                      icon: "server.rack",
+                      destination: .developerPortal),
         ]
         // Only iOS 27+ pairs itself; older iPhones import the file on Install.
         if Engine.deviceCanSelfPair {
@@ -492,6 +497,7 @@ struct ToolsView: View {
         case .keepAlive:        BackgroundKeeperView()
         case .certificates:     CertsView(manager: certManager)
         case .entitlements:     EntitlementsView(manager: entitlementsManager)
+        case .developerPortal:  DeveloperPortalView(manager: certManager)
         case .pairing:          PairingView(manager: pairingManager)
         case .sideBySide:       SideBySideView(manager: sideBySideManager)
         case .history:          InstallHistoryView()

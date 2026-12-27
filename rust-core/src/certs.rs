@@ -113,6 +113,55 @@ pub unsafe fn cert_signin(
     out_summary: *mut *mut c_char,
     out_error: *mut *mut c_char,
 ) -> i32 {
+    cert_signin_inner(
+        apple_id, password, anisette_url, storage_dir, None, twofa_cb, ctx, out_session,
+        out_summary, out_error,
+    )
+}
+
+/// As [`cert_signin`], but selects `team_id` on a multi-team Apple ID.
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn cert_signin_with_team(
+    apple_id: *const c_char,
+    password: *const c_char,
+    anisette_url: *const c_char,
+    _machine_name: *const c_char,
+    storage_dir: *const c_char,
+    team_id: *const c_char,
+    twofa_cb: TwoFactorCb,
+    ctx: *mut c_void,
+    out_session: *mut *mut CertSession,
+    out_summary: *mut *mut c_char,
+    out_error: *mut *mut c_char,
+) -> i32 {
+    let team_id = opt_str(team_id, "");
+    cert_signin_inner(
+        apple_id,
+        password,
+        anisette_url,
+        storage_dir,
+        (!team_id.is_empty()).then_some(team_id.as_str()),
+        twofa_cb,
+        ctx,
+        out_session,
+        out_summary,
+        out_error,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn cert_signin_inner(
+    apple_id: *const c_char,
+    password: *const c_char,
+    anisette_url: *const c_char,
+    storage_dir: *const c_char,
+    team_id: Option<&str>,
+    twofa_cb: TwoFactorCb,
+    ctx: *mut c_void,
+    out_session: *mut *mut CertSession,
+    out_summary: *mut *mut c_char,
+    out_error: *mut *mut c_char,
+) -> i32 {
     let apple_id = opt_str(apple_id, "");
     let password = opt_str(password, "");
     let anisette_url = opt_str(anisette_url, "https://ani.sidestore.io");
@@ -137,10 +186,17 @@ pub unsafe fn cert_signin(
                 "Certs",
             )
             .await?;
-            let team = teams
-                .into_iter()
-                .next()
-                .ok_or_else(|| "no development teams on this Apple ID".to_string())?;
+            let team = match team_id {
+                Some(id) => teams
+                    .iter()
+                    .find(|t| t.team_id == id)
+                    .cloned()
+                    .ok_or_else(|| format!("developer team {id} is not on this Apple ID"))?,
+                None => teams
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| "no development teams on this Apple ID".to_string())?,
+            };
             tracing::info!("Certs: using team {}", team.team_id);
 
             let summary = format!(

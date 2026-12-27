@@ -8,10 +8,10 @@ use crate::{
 };
 use plist_macro::plist;
 use rootcause::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tracing::info;
 
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct DeveloperDevice {
     pub name: Option<String>,

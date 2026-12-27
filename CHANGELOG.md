@@ -5,6 +5,9 @@ All notable changes to SideInstaller are documented here.
 ## Unreleased
 
 ### Added
+- **Developer Portal tools and certificate diagnostics.** Tools › Developer Portal manages devices, App IDs, App Groups and manual provisioning profiles for the active team, plus a read-only account health check. Certificates now have an **Inspect** sheet with X.509 subject/issuer, algorithms, validity, SHA-1/SHA-256 fingerprints, and a live OCSP revocation check. Multi-team selection from sign-in is shared with the certificate session.
+
+### Added
 - **SideStore-style signing customization, delivered to the signature.** Entered entitlements now go into the signed bundle's entitlements (not just its archived `.xcent`), alongside a custom App ID, a custom `.mobileprovision` override, and an extension policy: each extension gets its own App ID, reuses the main app's profile (saving the free account's 10-App-ID quota), or is removed. Multi-team Apple IDs now show a team picker at sign-in and remember the choice.
 - **Certificate auto-renewal and expiry warning.** When Apple returns error 7460 (maximum development certificates), the signer revokes an older certificate and retries instead of failing; a daily local warning fires when the signing certificate is within 7 days of expiry.
 

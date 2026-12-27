@@ -325,6 +325,48 @@ int32_t si_appid_enable(CertSession *session,
                         char **out_json,
                         char **out_error);
 
+// As si_cert_signin, but selects the developer team `team_id` on a multi-team
+// Apple ID (NULL/empty for the first team).
+int32_t si_cert_signin_with_team(const char *apple_id,
+                                 const char *password,
+                                 const char *anisette_url,
+                                 const char *machine_name,
+                                 const char *storage_dir,
+                                 const char *team_id,
+                                 SITwoFactorCb twofa_cb,
+                                 void *ctx,
+                                 CertSession **out_session,
+                                 char **out_summary,
+                                 char **out_error);
+
+// Inspect a development certificate's X.509 details and fingerprints. BLOCKS.
+// `serial` may be NULL/empty for the first certificate with bytes. On success
+// *out_json is a heap JSON object with subject, issuer, algorithm, validity,
+// SHA-1/SHA-256 fingerprints and the OCSP responder URL. Free with si_string_free.
+int32_t si_cert_inspect(CertSession *session,
+                        const char *serial,
+                        char **out_json,
+                        char **out_error);
+
+// Live OCSP revocation check for a development certificate. BLOCKS. On success
+// *out_json is {serial_number, ocsp_url, response_status, cert_status, checked_at}
+// where cert_status is "good", "revoked", "unknown", or null when Apple's OCSP
+// responder returned a non-zero responseStatus.
+int32_t si_cert_ocsp_check(CertSession *session,
+                           const char *serial,
+                           char **out_json,
+                           char **out_error);
+
+// Dispatch a Developer Portal action from a JSON object with an "action" key.
+// BLOCKS. Actions: list_devices, register_device, remove_device, list_app_ids,
+// add_app_id, delete_app_id, list_app_groups, add_app_group, delete_app_group,
+// list_profiles, create_profile, delete_profile, health_check. On success
+// *out_json is the action's JSON result. Free with si_string_free.
+int32_t si_portal_action(CertSession *session,
+                         const char *action_json,
+                         char **out_json,
+                         char **out_error);
+
 #ifdef __cplusplus
 }
 #endif

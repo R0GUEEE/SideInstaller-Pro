@@ -13,6 +13,7 @@ struct CertsView: View {
     /// The certificate the user tapped "Export" on, pending a password.
     @State private var pendingExport: DevCert?
     @State private var exportPassword = ""
+    @State private var inspectedCert: DevCert?
 
     var body: some View {
         ScrollView {
@@ -50,6 +51,9 @@ struct CertsView: View {
         }
         .background(AppBackground())
         .onAppear { manager.autoLoad() }
+        .sheet(item: $inspectedCert) { cert in
+            CertInspectorView(manager: manager, cert: cert)
+        }
         .alert(L("Revoke this certificate?"),
                isPresented: Binding(get: { pendingRevoke != nil },
                                     set: { if !$0 { pendingRevoke = nil } })) {
@@ -231,6 +235,16 @@ struct CertsView: View {
                 }
 
                 HStack(spacing: 10) {
+                    Button {
+                        inspectedCert = cert
+                    } label: {
+                        Label(L("Inspect"), systemImage: "doc.text.magnifyingglass")
+                            .font(.caption.weight(.medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
                     if cert.isSigning {
                         exportButton(cert)
                     }

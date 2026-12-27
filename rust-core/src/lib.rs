@@ -16,6 +16,7 @@ mod ffi_util;
 mod logging;
 mod p12;
 mod pairing;
+mod portal;
 
 use std::ffi::{c_char, c_void};
 
@@ -426,4 +427,77 @@ pub unsafe extern "C" fn si_appid_enable(
     out_error: *mut *mut c_char,
 ) -> i32 {
     entitlements::appid_enable(session, app_id_id, capabilities, out_json, out_error)
+}
+
+/// As `si_cert_signin`, but selects the developer team `team_id` on a
+/// multi-team Apple ID.
+///
+/// # Safety
+/// See `certs::cert_signin_with_team`.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn si_cert_signin_with_team(
+    apple_id: *const c_char,
+    password: *const c_char,
+    anisette_url: *const c_char,
+    machine_name: *const c_char,
+    storage_dir: *const c_char,
+    team_id: *const c_char,
+    twofa_cb: TwoFactorCb,
+    ctx: *mut c_void,
+    out_session: *mut *mut CertSession,
+    out_summary: *mut *mut c_char,
+    out_error: *mut *mut c_char,
+) -> i32 {
+    certs::cert_signin_with_team(
+        apple_id, password, anisette_url, machine_name, storage_dir, team_id, twofa_cb, ctx,
+        out_session, out_summary, out_error,
+    )
+}
+
+/// Inspect a development certificate's X.509 details and fingerprints as JSON.
+/// `serial` may be NULL/empty for the first certificate with bytes.
+///
+/// # Safety
+/// `session` must be null or a pointer from `si_cert_signin`.
+#[no_mangle]
+pub unsafe extern "C" fn si_cert_inspect(
+    session: *mut CertSession,
+    serial: *const c_char,
+    out_json: *mut *mut c_char,
+    out_error: *mut *mut c_char,
+) -> i32 {
+    portal::si_cert_inspect(session, serial, out_json, out_error)
+}
+
+/// Live OCSP revocation check for a development certificate as JSON.
+///
+/// # Safety
+/// See `si_cert_inspect`.
+#[no_mangle]
+pub unsafe extern "C" fn si_cert_ocsp_check(
+    session: *mut CertSession,
+    serial: *const c_char,
+    out_json: *mut *mut c_char,
+    out_error: *mut *mut c_char,
+) -> i32 {
+    portal::si_cert_ocsp_check(session, serial, out_json, out_error)
+}
+
+/// Dispatch a Developer Portal action from a JSON object (`{"action": ...}`).
+/// Supported: list_devices, register_device, remove_device, list_app_ids,
+/// add_app_id, delete_app_id, list_app_groups, add_app_group,
+/// delete_app_group, list_profiles, create_profile, delete_profile,
+/// health_check.
+///
+/// # Safety
+/// `session` must be null or a pointer from `si_cert_signin`.
+#[no_mangle]
+pub unsafe extern "C" fn si_portal_action(
+    session: *mut CertSession,
+    action_json: *const c_char,
+    out_json: *mut *mut c_char,
+    out_error: *mut *mut c_char,
+) -> i32 {
+    portal::si_portal_action(session, action_json, out_json, out_error)
 }
