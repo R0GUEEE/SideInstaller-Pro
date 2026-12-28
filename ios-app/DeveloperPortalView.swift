@@ -195,6 +195,7 @@ struct DeveloperPortalView: View {
         .background(AppBackground())
         .navigationTitle(L("Developer Portal"))
         .task { await loadCurrent() }
+        .onChange(of: tab) { _, _ in Task { await loadCurrent() } }
     }
 
     // MARK: Sections
@@ -218,8 +219,9 @@ struct DeveloperPortalView: View {
                     .disabled(busy || deviceUDID.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            listCard(title: L("Registered devices"), empty: L("No devices registered.")) {
-                ForEach(devices, id: \.self) { item in
+            listCard(title: L("Registered devices"), empty: L("No devices registered."),
+                     count: devices.count) {
+                ForEach(Array(devices.enumerated()), id: \.offset) { _, item in
                     row(title: item["name"] as? String ?? L("Unnamed device"),
                         detail: item["deviceNumber"] as? String ?? "",
                         id: item["deviceId"] as? String) { id in
@@ -246,8 +248,8 @@ struct DeveloperPortalView: View {
                         .disabled(busy || appIDIdentifier.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            listCard(title: L("App IDs"), empty: L("No App IDs.")) {
-                ForEach(appIDs, id: \.self) { item in
+            listCard(title: L("App IDs"), empty: L("No App IDs."), count: appIDs.count) {
+                ForEach(Array(appIDs.enumerated()), id: \.offset) { _, item in
                     row(title: item["identifier"] as? String ?? "",
                         detail: item["name"] as? String ?? "",
                         id: item["appIdId"] as? String) { id in
@@ -274,8 +276,8 @@ struct DeveloperPortalView: View {
                         .disabled(busy || groupIdentifier.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            listCard(title: L("App Groups"), empty: L("No App Groups.")) {
-                ForEach(groups, id: \.self) { item in
+            listCard(title: L("App Groups"), empty: L("No App Groups."), count: groups.count) {
+                ForEach(Array(groups.enumerated()), id: \.offset) { _, item in
                     row(title: item["identifier"] as? String ?? "",
                         detail: item["name"] as? String ?? "",
                         id: item["applicationGroup"] as? String) { id in
@@ -302,8 +304,9 @@ struct DeveloperPortalView: View {
                         .disabled(busy || profileAppID.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            listCard(title: L("Provisioning profiles"), empty: L("No profiles returned.")) {
-                ForEach(profiles, id: \.self) { item in
+            listCard(title: L("Provisioning profiles"), empty: L("No profiles returned."),
+                     count: profiles.count) {
+                ForEach(Array(profiles.enumerated()), id: \.offset) { _, item in
                     row(title: item["name"] as? String ?? "",
                         detail: item["appIdId"] as? String ?? "",
                         id: item["provisioningProfileId"] as? String) { id in
@@ -351,13 +354,11 @@ struct DeveloperPortalView: View {
         }
     }
 
-    private func listCard<Content: View>(title: String, empty: String,
+    private func listCard<Content: View>(title: String, empty: String, count: Int,
                                          @ViewBuilder content: () -> Content) -> some View {
         PanelCard {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
-                let count = tab == 0 ? devices.count
-                    : (tab == 1 ? appIDs.count : (tab == 2 ? groups.count : profiles.count))
                 if count == 0 {
                     Text(empty).font(.caption).foregroundStyle(.tertiary)
                 } else {
@@ -405,14 +406,29 @@ struct DeveloperPortalView: View {
 
     @MainActor
     private func loadCurrent() async {
-        switch tab {
-        case 0: devices = Self.array(try? await manager.portalAction(["action": "list_devices"])["devices"])
-        case 1:
-            let reply = try? await manager.portalAction(["action": "list_app_ids"])
-            appIDs = Self.array(reply?["appIds"] ?? reply?["app_ids"])
-        case 2: groups = Self.array(try? await manager.portalAction(["action": "list_app_groups"])["applicationGroupList"])
-        case 3: profiles = Self.array(try? await manager.portalAction(["action": "list_profiles"])["profiles"])
-        default: await healthCheck()
+        do {
+            switch tab {
+            case 0:
+                devices = Self.array(try await manager.portalAction(["action": "list_devices"])["devices"])
+            case 1:
+                let reply = try await manager.portalAction(["action": "list_app_ids"])
+                appIDs = Self.array(reply["appIds"] ?? reply["app_ids"])
+            case 2:
+                groups = Self.array(try await manager.portalAction(["action": "list_app_groups"])["applicationGroupList"])
+            case 3:
+                let reply = try await manager.portalAction(["action": "list_profiles"])
+                profiles = Self.array(
+                    reply["provisioningProfileList"]
+                        ?? reply["profiles"]
+                        ?? reply["provisioningProfiles"]
+                )
+            default:
+                await healthCheck()
+                return
+            }
+            error = nil
+        } catch {
+            self.error = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
         }
     }
 
@@ -466,17 +482,34 @@ struct DeveloperPortalView: View {
     }
 
     private func createProfile() async {
-        let appID = appIDIdentifier.trimmingCharacters(in: .whitespaces)
+        let appID = profileAppID.trimmingCharacters(in: .whitespaces)
         let name = profileName.trimmingCharacters(in: .whitespaces)
-        let matched = appIDs.first { ($0["identifier"] as? String) == appID }?["appIdId"] as? String
+        if appIDs.isEmpty {
+            await loadAppIDs()
+        }
+        guard let matched = appIDs.first(where: { ($0["identifier"] as? String) == appID }),
+              let appIdId = matched["appIdId"] as? String, !appIdId.isEmpty else {
+            error = L("Register that App ID first, then create a profile for it.")
+            return
+        }
         await run(["action": "create_profile",
                    "provisioningProfileName": name.isEmpty ? L("SideInstaller") : name,
-                   "appIdId": matched ?? appID,
+                   "appIdId": appIdId,
                    "distributionType": "limited"],
                   success: L("Profile created.")) { _ in
             profileName = ""; profileAppID = ""
         }
         await loadCurrent()
+    }
+
+    @MainActor
+    private func loadAppIDs() async {
+        do {
+            let reply = try await manager.portalAction(["action": "list_app_ids"])
+            appIDs = Self.array(reply["appIds"] ?? reply["app_ids"])
+        } catch {
+            self.error = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+        }
     }
 
     private func delete(action: String, key: String, id: String) async {

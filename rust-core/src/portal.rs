@@ -6,6 +6,7 @@ use std::ffi::c_char;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use der::{Decode, Encode};
 use isideload::{
     dev::{
         app_groups::AppGroupsApi,
@@ -203,6 +204,9 @@ fn ocsp_status(der: &[u8]) -> Result<(u8, Option<String>), String> {
     let bytes = parts
         .iter()
         .find(|(t, _)| *t == 0xa0)
+        // RFC 6960: responseBytes [0] EXPLICIT ResponseBytes ::= SEQUENCE {
+        //   responseType OBJECT IDENTIFIER, response OCTET STRING }
+        .and_then(|(_, b)| children(b).into_iter().find(|(t, _)| *t == 0x30))
         .and_then(|(_, b)| children(b).into_iter().find(|(t, _)| *t == 0x04))
         .map(|(_, b)| b)
         .ok_or("successful OCSP response has no responseBytes")?;
@@ -234,12 +238,12 @@ fn ocsp_status(der: &[u8]) -> Result<(u8, Option<String>), String> {
     let status = children(single)
         .into_iter()
         .nth(1)
-        .ok_or("SingleResponse has no certStatus")
+        .ok_or_else(|| "SingleResponse has no certStatus".to_string())
         .and_then(|(t, _)| match t {
             0x80 => Ok("good"),
             0xa1 => Ok("revoked"),
             0x82 => Ok("unknown"),
-            other => Err("unexpected OCSP certStatus tag"),
+            other => Err(format!("unexpected OCSP certStatus tag 0x{other:02x}")),
         })?;
     Ok((0, Some(status.to_string())))
 }
@@ -253,8 +257,7 @@ pub unsafe extern "C" fn si_cert_inspect(
     out_json: *mut *mut c_char,
     out_error: *mut *mut c_char,
 ) -> i32 {
-    if session.is_null() {
-        *out_error = cstr("null session");
+    if session.is_null() || out_json.is_null() || out_error.is_null() {
         return 2;
     }
     let session = &mut *session;
@@ -313,8 +316,7 @@ pub unsafe extern "C" fn si_cert_ocsp_check(
     out_json: *mut *mut c_char,
     out_error: *mut *mut c_char,
 ) -> i32 {
-    if session.is_null() {
-        *out_error = cstr("null session");
+    if session.is_null() || out_json.is_null() || out_error.is_null() {
         return 2;
     }
     let session = &mut *session;
@@ -495,11 +497,43 @@ async fn run_action(
             plist_to_json(dict)
         }
         "create_profile" => {
+            let app_id = args
+                .get("appIdId")
+                .and_then(|v| v.as_str())
+                .ok_or("create_profile needs an appIdId")?;
+            let apps = dev.list_app_ids(team, None).await.map_err(map_err)?;
+            if !apps.app_ids.iter().any(|a| a.app_id_id.as_str() == app_id) {
+                return Err(format!("App ID {app_id} is not registered on this team"));
+            }
             let mut body = with_team(args, team);
             body.entry("provisioningProfileName".to_string())
                 .or_insert_with(|| PlistValue::String("SideInstaller".into()));
             body.entry("distributionType".to_string())
                 .or_insert_with(|| PlistValue::String("limited".into()));
+            if !body.contains_key("certificateIds") {
+                let certs = dev.list_ios_certs(team).await.map_err(map_err)?;
+                let ids: Vec<PlistValue> = certs
+                    .iter()
+                    .filter_map(|c| c.certificate_id.as_deref())
+                    .map(|id| PlistValue::String(id.to_string()))
+                    .collect();
+                if ids.is_empty() {
+                    return Err("no development certificates on this team".into());
+                }
+                body.insert("certificateIds".to_string(), PlistValue::Array(ids));
+            }
+            if !body.contains_key("deviceIds") {
+                let devices = dev.list_devices(team, ios.clone()).await.map_err(map_err)?;
+                let ids: Vec<PlistValue> = devices
+                    .iter()
+                    .filter_map(|d| d.device_id.as_deref())
+                    .map(|id| PlistValue::String(id.to_string()))
+                    .collect();
+                if ids.is_empty() {
+                    return Err("no registered devices; register a device first".into());
+                }
+                body.insert("deviceIds".to_string(), PlistValue::Array(ids));
+            }
             let dict = dev
                 .send_dev_request_no_response(
                     &dev_url("createProvisioningProfile", ios),
@@ -608,7 +642,8 @@ async fn health_check(dev: &mut DeveloperSession, team: &DeveloperTeam) -> Resul
         Ok(dict) => {
             if let Ok(parsed) = plist_to_json(dict.clone()) {
                 if let Some(profiles) = parsed
-                    .get("profiles")
+                    .get("provisioningProfileList")
+                    .or_else(|| parsed.get("profiles"))
                     .or_else(|| parsed.get("provisioningProfiles"))
                     .and_then(|v| v.as_array())
                 {
@@ -636,8 +671,7 @@ pub unsafe extern "C" fn si_portal_action(
     out_json: *mut *mut c_char,
     out_error: *mut *mut c_char,
 ) -> i32 {
-    if session.is_null() {
-        *out_error = cstr("null session");
+    if session.is_null() || out_json.is_null() || out_error.is_null() {
         return 2;
     }
     let session = &mut *session;
@@ -702,9 +736,19 @@ mod tests {
             &[tlv(0x18, &[0x17]), responses].concat(),
         );
         let basic = tlv(0x30, &[response_data, tlv(0x30, &[]), tlv(0x04, &[1])].concat());
+        // RFC 6960: responseBytes is an EXPLICIT [0] SEQUENCE, not an
+        // IMPLICIT OCTET STRING.
+        let response_bytes = tlv(
+            0x30,
+            &[
+                tlv(0x06, &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x01, 0x01]),
+                tlv(0x04, &basic),
+            ]
+            .concat(),
+        );
         tlv(
             0x30,
-            &[tlv(0x0a, &[status]), tlv(0xa0, &tlv(0x04, &basic))].concat(),
+            &[tlv(0x0a, &[status]), tlv(0xa0, &response_bytes)].concat(),
         )
     }
 
@@ -720,5 +764,14 @@ mod tests {
             (0, Some("unknown".into()))
         );
         assert_eq!(ocsp_status(&ocsp_response(3, 0x80)).unwrap(), (3, None));
+    }
+
+    #[test]
+    fn ocsp_status_rejects_implicit_response_bytes() {
+        let implicit = tlv(
+            0x30,
+            &[tlv(0x0a, &[0]), tlv(0xa0, &tlv(0x04, &[1]))].concat(),
+        );
+        assert!(ocsp_status(&implicit).is_err());
     }
 }
