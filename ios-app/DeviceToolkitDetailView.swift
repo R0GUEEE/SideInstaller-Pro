@@ -19,6 +19,11 @@ struct DeviceToolkitDetailView: View {
     @State private var showExport = false
     @State private var showImport = false
     @State private var confirmUninstall = false
+    @State private var encryptedExport = false
+    @State private var passphrase = ""
+    @State private var importingURL: URL?
+    @State private var importPassphrase = ""
+    @State private var showImportPassphrase = false
 
     var body: some View {
         NavigationStack {
@@ -107,6 +112,14 @@ struct DeviceToolkitDetailView: View {
                                 .font(.subheadline.weight(.semibold))
                             Text(L("Export writes a ZIP of the app's Documents, Library and temporary files. Restoring overwrites files with the same path; close the app first."))
                                 .font(.footnote).foregroundStyle(.secondary)
+                            Toggle(L("Encrypt backup (AES-256-GCM)"), isOn: $encryptedExport)
+                            if encryptedExport {
+                                SecureField(L("Backup passphrase"), text: $passphrase)
+                                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                    .textFieldStyle(.roundedBorder)
+                                Text(L("Keep this passphrase safe — it cannot be recovered."))
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            }
                             HStack(spacing: 10) {
                                 Button { Task { await exportData() } } label: {
                                     Label(L("Export"), systemImage: "square.and.arrow.down")
@@ -175,10 +188,16 @@ struct DeviceToolkitDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .background(AppBackground())
             .fileExporter(isPresented: $showExport, document: exportURL.map { FileURLDocument(url: $0) },
-                          contentType: .zip, defaultFilename: "\(app.bundleID)-data.zip") { _ in }
-            .fileImporter(isPresented: $showImport, allowedContentTypes: [.zip]) { result in
+                          contentType: encryptedExport ? .data : .zip,
+                          defaultFilename: exportURL?.lastPathComponent ?? "backup.zip") { _ in }
+            .fileImporter(isPresented: $showImport, allowedContentTypes: [.zip, .data]) { result in
                 if case .success(let url) = result {
-                    Task { await importData(from: url) }
+                    if BackupEncryption.isEncrypted(url) {
+                        importingURL = url
+                        showImportPassphrase = true
+                    } else {
+                        Task { await importData(from: url, passphrase: nil) }
+                    }
                 } else if case .failure(let e) = result {
                     note = e.localizedDescription
                 }
@@ -190,6 +209,17 @@ struct DeviceToolkitDetailView: View {
                 }
             } message: {
                 Text(L("Removes the app and all of its data from the device. This cannot be undone."))
+            }
+            .alert(L("Encrypted backup"), isPresented: $showImportPassphrase) {
+                SecureField(L("Passphrase"), text: $importPassphrase)
+                Button(L("Cancel"), role: .cancel) { importingURL = nil; importPassphrase = "" }
+                Button(L("Restore")) {
+                    if let url = importingURL { Task { await importData(from: url, passphrase: importPassphrase) } }
+                    importingURL = nil
+                    importPassphrase = ""
+                }
+            } message: {
+                Text(L("This backup is encrypted. Enter its passphrase to decrypt and restore it."))
             }
         }
     }
@@ -223,26 +253,39 @@ struct DeviceToolkitDetailView: View {
         note = nil
         transfer = nil
         defer { busy = false; transfer = nil }
-        let url = FileManager.default.temporaryDirectory
+        let rawURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(app.bundleID)-data-\(UUID().uuidString).zip")
         do {
+            let manifest = ContainerArchive.manifestJSON(
+                appID: app.bundleID, name: app.name, version: app.version,
+                profileUUID: app.profile?.uuid, profileExpiration: app.expiration)
             let summary = try await engine.exportAppContainer(
-                bundleID: app.bundleID, full: true, to: url,
+                bundleID: app.bundleID, full: true, to: rawURL, manifest: manifest,
                 progress: { transfer = $0 }, cancel: { cancelTransfer })
-            exportURL = url
-            note = L("Exported %d file(s) (%@), skipped %d link(s).",
+            let finalURL: URL
+            if encryptedExport {
+                finalURL = rawURL.deletingLastPathComponent()
+                    .appendingPathComponent("\(app.bundleID)-data-\(UUID().uuidString).sibk")
+                try BackupEncryption.encrypt(rawURL, to: finalURL, passphrase: passphrase)
+                try? FileManager.default.removeItem(at: rawURL)
+            } else {
+                finalURL = rawURL
+            }
+            exportURL = finalURL
+            note = L("Exported %d file(s) (%@), skipped %d link(s).%@",
                      summary.files,
                      ByteCountFormatter.string(fromByteCount: summary.bytes, countStyle: .file),
-                     summary.skipped)
+                     summary.skipped,
+                     encryptedExport ? " " + L("Encrypted.") : "")
             showExport = true
         } catch {
-            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: rawURL)
             note = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
         }
     }
 
     @MainActor
-    private func importData(from url: URL) async {
+    private func importData(from url: URL, passphrase: String?) async {
         guard !busy else { return }
         guard url.startAccessingSecurityScopedResource() else {
             note = L("Couldn't access the selected file.")
@@ -254,9 +297,25 @@ struct DeviceToolkitDetailView: View {
         note = nil
         transfer = nil
         defer { busy = false; transfer = nil }
+        var tempZip: URL?
         do {
+            let zipURL: URL
+            if let passphrase {
+                let decrypted = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("sideinstaller-decrypt-\(UUID().uuidString).zip")
+                try BackupEncryption.decrypt(url, to: decrypted, passphrase: passphrase)
+                tempZip = decrypted
+                zipURL = decrypted
+            } else {
+                zipURL = url
+            }
+            if let manifest = ContainerArchive.readManifest(zipURL),
+               let target = manifest["bundle_id"] as? String, !target.isEmpty, target != app.bundleID {
+                throw ProfileInspector.InspectionError(
+                    message: L("This backup belongs to %@, not %@.", target, app.bundleID))
+            }
             let summary = try await engine.importAppContainer(
-                bundleID: app.bundleID, from: url,
+                bundleID: app.bundleID, from: zipURL,
                 progress: { transfer = $0 }, cancel: { cancelTransfer })
             note = L("Restored %d file(s) (%@).", summary.files,
                      ByteCountFormatter.string(fromByteCount: summary.bytes, countStyle: .file))
@@ -264,6 +323,7 @@ struct DeviceToolkitDetailView: View {
         } catch {
             note = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
         }
+        if let tempZip { try? FileManager.default.removeItem(at: tempZip) }
     }
 
     @MainActor

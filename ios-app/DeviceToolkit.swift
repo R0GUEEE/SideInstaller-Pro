@@ -1,5 +1,6 @@
 import Foundation
 import Compression
+import CryptoKit
 import SideInstallerFFI
 
 /// Offline inspection of provisioning profiles fetched from the device by
@@ -494,5 +495,132 @@ enum ContainerArchive {
             }
         }
         return crc ^ 0xffffffff
+    }
+
+    // MARK: Backup manifest
+
+    /// A small JSON document stored beside the exported files so a restore can
+    /// tell which app and build the archive came from.
+    static func manifestJSON(appID: String, name: String, version: String,
+                             profileUUID: String?, profileExpiration: Date?) -> Data {
+        let dict: [String: Any] = [
+            "format": "sideinstaller-container-backup-v1",
+            "bundle_id": appID,
+            "app_name": name,
+            "version": version,
+            "exported_at": ISO8601DateFormatter().string(from: Date()),
+            "profile_uuid": profileUUID ?? "",
+            "profile_expiration": profileExpiration.map { ISO8601DateFormatter().string(from: $0) } ?? "",
+        ]
+        return (try? JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys, .prettyPrinted]))
+            ?? Data()
+    }
+
+    static func readManifest(_ url: URL) -> [String: Any]? {
+        let entries = (try? readCentralDirectory(url)) ?? []
+        guard let entry = entries.first(where: { $0.path == ".sideinstaller-backup.json" }),
+              let file = try? FileHandle(forReadingFrom: url),
+              let data = try? readEntry(entry, from: file) else { return nil }
+        try? file.close()
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+}
+
+// MARK: - Encrypted backup wrapper
+
+/// AES-256-GCM over a container ZIP, keyed by PBKDF2-HMAC-SHA256 from a
+/// passphrase. Layout: "SIBK" | version(1) | kdf(1) | iterations(4 BE) |
+/// salt(16) | nonce(12) | ciphertext | tag(16). The header is GCM AAD.
+enum BackupEncryption {
+    static let magic: [UInt8] = [0x53, 0x49, 0x42, 0x4B]
+    static let iterations: UInt32 = 200_000
+    static let maxPlaintext = 512 * 1024 * 1024
+
+    struct EncryptionError: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    static func isEncrypted(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url),
+              let head = try? handle.read(upToCount: 4) else { return false }
+        try? handle.close()
+        return Array(head) == magic
+    }
+
+    static func encrypt(_ plaintext: URL, to output: URL, passphrase: String) throws {
+        guard !passphrase.isEmpty else {
+            throw EncryptionError(message: "Enter a passphrase to encrypt the backup.")
+        }
+        let data = try Data(contentsOf: plaintext)
+        guard data.count <= maxPlaintext else {
+            throw EncryptionError(message: "Encrypted backups are limited to 512 MiB.")
+        }
+        var rng = SystemRandomNumberGenerator()
+        let salt = (0..<16).map { _ in UInt8.random(in: 0...255, using: &rng) }
+        let nonceBytes = (0..<12).map { _ in UInt8.random(in: 0...255, using: &rng) }
+
+        var header: [UInt8] = magic
+        header.append(1)                       // version
+        header.append(1)                       // PBKDF2-HMAC-SHA256
+        header.append(contentsOf: be32(iterations))
+        header.append(contentsOf: salt)
+        header.append(contentsOf: nonceBytes)
+
+        let key = deriveKey(passphrase: passphrase, salt: salt)
+        let nonce = try AES.GCM.Nonce(data: nonceBytes)
+        let sealed = try AES.GCM.seal(data, using: key, nonce: nonce, authenticating: Data(header))
+        var out = Data(header)
+        out.append(sealed.ciphertext)
+        out.append(sealed.tag)
+        try out.write(to: output, options: .atomic)
+    }
+
+    static func decrypt(_ ciphertext: URL, to output: URL, passphrase: String) throws {
+        let data = try Data(contentsOf: ciphertext)
+        guard data.count > 38 + 16, Array(data.prefix(4)) == magic,
+              data[4] == 1, data[5] == 1 else {
+            throw EncryptionError(message: "Not a SideInstaller encrypted backup.")
+        }
+        let iterations = UInt32(data[6]) << 24 | UInt32(data[7]) << 16
+            | UInt32(data[8]) << 8 | UInt32(data[9])
+        guard iterations >= 10_000, iterations <= 2_000_000 else {
+            throw EncryptionError(message: "Unsupported backup key derivation settings.")
+        }
+        let salt = Array(data[10..<26])
+        let nonceBytes = Array(data[26..<38])
+        let header = Array(data[0..<38])
+        let tagEnd = data.count - 16
+        let box = try AES.GCM.SealedBox(nonce: try AES.GCM.Nonce(data: nonceBytes),
+                                        ciphertext: data[38..<tagEnd],
+                                        tag: data[tagEnd...])
+        let key = deriveKey(passphrase: passphrase, salt: salt, iterations: iterations)
+        let plain = try AES.GCM.open(box, using: key, authenticating: Data(header))
+        try plain.write(to: output, options: .atomic)
+    }
+
+    private static func be32(_ v: UInt32) -> [UInt8] {
+        [UInt8((v >> 24) & 0xff), UInt8((v >> 16) & 0xff), UInt8((v >> 8) & 0xff), UInt8(v & 0xff)]
+    }
+
+    private static func deriveKey(passphrase: String, salt: [UInt8],
+                                  iterations: UInt32 = BackupEncryption.iterations) -> SymmetricKey {
+        let password = SymmetricKey(data: Array(passphrase.utf8))
+        let hLen = SHA256.byteCount
+        let blocks = UInt32((hLen + 3) / 4)
+        var derived: [UInt8] = []
+        derived.reserveCapacity(Int(blocks) * hLen)
+        for block in UInt32(1)...blocks {
+            var input = salt
+            input.append(contentsOf: be32(block))
+            var u = [UInt8](HMAC<SHA256>.authenticationCode(for: input, using: password))
+            var t = u
+            for _ in 1..<iterations {
+                u = [UInt8](HMAC<SHA256>.authenticationCode(for: u, using: password))
+                for i in 0..<hLen { t[i] ^= u[i] }
+            }
+            derived.append(contentsOf: t)
+        }
+        return SymmetricKey(data: Array(derived.prefix(32)))
     }
 }

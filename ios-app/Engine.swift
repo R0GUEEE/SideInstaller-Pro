@@ -3865,12 +3865,14 @@ final class Engine: ObservableObject {
 
     @MainActor
     func exportAppContainer(bundleID: String, full: Bool, to url: URL,
+                            manifest: Data? = nil,
                             progress: @escaping (ContainerTransferProgress) -> Void,
                             cancel: @escaping () -> Bool) async throws -> ContainerTransferSummary {
         try await ensurePairingConnection()
         return try await onDeviceQueue {
             try self.connection.exportContainer(bundleID: bundleID, full: full,
-                                                to: url, progress: progress, cancel: cancel)
+                                                to: url, manifest: manifest,
+                                                progress: progress, cancel: cancel)
         }
     }
 
@@ -3900,6 +3902,18 @@ final class Engine: ObservableObject {
     func diagnosticsSnapshot() async throws -> [String: Any] {
         try await ensurePairingConnection()
         return try await onDeviceQueue { try self.connection.diagnosticsSnapshot() }
+    }
+
+    @MainActor
+    func processSnapshot() async throws -> [DeviceConnection.SysmonProcess] {
+        try await ensurePairingConnection()
+        return try await onDeviceQueue { try self.connection.processSnapshot() }
+    }
+
+    @MainActor
+    func sysmonSample() async throws -> DeviceConnection.SysmonSample {
+        try await ensurePairingConnection()
+        return try await onDeviceQueue { try self.connection.sysmonSample() }
     }
 
     // MARK: Refreshing what's already installed

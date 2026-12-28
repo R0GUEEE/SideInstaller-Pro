@@ -24,6 +24,10 @@ struct DeviceToolsView: View {
     @State private var capturedFile: URL?
     @State private var exporting = false
 
+    @State private var processes: [DeviceConnection.SysmonProcess] = []
+    @State private var sample: DeviceConnection.SysmonSample?
+    @State private var processNote: String?
+
     private var filtered: [ToolkitApp] {
         let term = search.trimmingCharacters(in: .whitespaces).lowercased()
         guard !term.isEmpty else { return apps }
@@ -209,6 +213,62 @@ struct DeviceToolsView: View {
 
             PanelCard {
                 VStack(alignment: .leading, spacing: 10) {
+                    Label(L("Processes & CPU"), systemImage: "cpu")
+                        .font(.subheadline.weight(.semibold))
+                    Text(L("Reads a live sysmontap sample from DVT. Sampling stops immediately after the first snapshot."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Button {
+                            Task { await loadProcesses() }
+                        } label: {
+                            Label(L("Running apps"), systemImage: "list.bullet")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(diagBusy || engine.isRunning)
+                        Button {
+                            Task { await sampleCPU() }
+                        } label: {
+                            Label(L("Sample CPU"), systemImage: "gauge.medium")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(diagBusy || engine.isRunning)
+                    }
+                    if let sample {
+                        ForEach(sample.cpuUsage.keys.sorted().prefix(6), id: \.self) { key in
+                            kv(key, String(describing: sample.cpuUsage[key] ?? ""))
+                        }
+                        ForEach(sample.processes.prefix(20)) { proc in
+                            HStack(spacing: 8) {
+                                Text(proc.name).font(.caption).lineLimit(1)
+                                Spacer()
+                                if let cpu = proc.cpu {
+                                    Text(String(format: "%.1f%%", cpu))
+                                        .font(.caption.monospaced()).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    } else if !processes.isEmpty {
+                        ForEach(processes.prefix(20)) { proc in
+                            HStack(spacing: 8) {
+                                Text(proc.name).font(.caption).lineLimit(1)
+                                if proc.isApplication {
+                                    Image(systemName: "app.badge").font(.caption2).foregroundStyle(Color.accentColor)
+                                }
+                                Spacer()
+                                Text("\(proc.pid)").font(.caption2.monospaced()).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if let processNote {
+                        Text(processNote).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            PanelCard {
+                VStack(alignment: .leading, spacing: 10) {
                     Label(L("Crash reports"), systemImage: "exclamationmark.triangle")
                         .font(.subheadline.weight(.semibold))
                     Text(L("Bundle the device's crash reports into one ZIP for troubleshooting."))
@@ -240,6 +300,43 @@ struct DeviceToolsView: View {
     // MARK: Work
 
     @State private var captureCancelled = false
+
+    private func kv(_ key: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(key).font(.caption).foregroundStyle(.secondary).frame(width: 110, alignment: .leading)
+            Text(value).font(.caption.monospaced()).textSelection(.enabled)
+            Spacer(minLength: 0)
+        }
+    }
+
+    @MainActor
+    private func loadProcesses() async {
+        guard !diagBusy else { return }
+        diagBusy = true
+        processNote = nil
+        defer { diagBusy = false }
+        do {
+            processes = try await engine.processSnapshot()
+            sample = nil
+            processNote = L("%d process(es) running.", processes.count)
+        } catch {
+            processNote = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+        }
+    }
+
+    @MainActor
+    private func sampleCPU() async {
+        guard !diagBusy else { return }
+        diagBusy = true
+        processNote = nil
+        defer { diagBusy = false }
+        do {
+            sample = try await engine.sysmonSample()
+            processNote = L("%d process(es) sampled.", sample?.processes.count ?? 0)
+        } catch {
+            processNote = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+        }
+    }
 
     @MainActor
     private func load() async {

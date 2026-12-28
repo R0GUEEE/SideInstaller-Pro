@@ -2146,6 +2146,7 @@ extension DeviceConnection {
     /// at `archiveURL`. Symbolic links are skipped; symlink traversal is never
     /// followed. `cancel` is polled between entries.
     func exportContainer(bundleID: String, full: Bool, to archiveURL: URL,
+                         manifest: Data? = nil,
                          progress: @escaping (ContainerTransferProgress) -> Void,
                          cancel: @escaping () -> Bool) throws -> ContainerTransferSummary {
         guard bundleID != Bundle.main.bundleIdentifier else {
@@ -2191,6 +2192,7 @@ extension DeviceConnection {
                     }
                 }
                 try walk(root, relative: "", depth: 0)
+                if let manifest { try writer.addFile(".sideinstaller-backup.json", data: manifest) }
                 return ContainerTransferSummary(files: files, bytes: bytes, skipped: skipped)
             }
             try writer.finish()
@@ -2328,5 +2330,183 @@ extension DeviceConnection {
         defer { free(xml) }
         let data = Data(bytes: xml, count: Int(length))
         return (try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]) ?? [:]
+    }
+
+    // MARK: Live process / CPU sampling (DVT sysmontap)
+
+    struct SysmonProcess: Identifiable {
+        let pid: UInt32
+        let name: String
+        let realAppName: String?
+        let isApplication: Bool
+        let startPageCount: UInt64
+        var id: UInt32 { pid }
+    }
+
+    /// A one-shot list of running processes from DVT DeviceInfo.
+    func processSnapshot() throws -> [SysmonProcess] {
+        guard let adapter, let handshake else { throw fail("not connected") }
+        var server: OpaquePointer?
+        try check(remote_server_connect_rsd(adapter, handshake, &server),
+                  "remote_server_connect_rsd failed")
+        guard let server else { throw fail("remote server was null") }
+        defer { remote_server_free(server) }
+
+        var info: OpaquePointer?
+        try check(device_info_new(server, &info), "device_info_new failed")
+        guard let info else { throw fail("device info client was null") }
+        defer { device_info_free(info) }
+
+        var list: UnsafeMutablePointer<UnsafeMutablePointer<IdeviceRunningProcess>?>?
+        var count: UInt = 0
+        try check(device_info_running_processes(info, &list, &count),
+                  "device_info_running_processes failed")
+        guard let list else { return [] }
+        defer { device_info_running_processes_free(list, count) }
+
+        return (0..<Int(count)).compactMap { i in
+            guard let p = list[i] else { return nil }
+            let pid = p.pointee.pid
+            return SysmonProcess(
+                pid: pid,
+                name: p.pointee.name.map { String(cString: $0) } ?? "pid \(pid)",
+                realAppName: p.pointee.real_app_name.map { String(cString: $0) },
+                isApplication: p.pointee.is_application,
+                startPageCount: p.pointee.start_page_count)
+        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    struct SysmonProcessSample: Identifiable {
+        let pid: Int
+        let name: String
+        let cpu: Double?
+        let attributes: [String]
+        var id: String { "\(pid)-\(name)" }
+    }
+
+    struct SysmonSample {
+        let processAttributes: [String]
+        let systemAttributes: [String]
+        let processes: [SysmonProcessSample]
+        let system: [String: Any]
+        let cpuUsage: [String: Any]
+    }
+
+    /// One live sample from DVT sysmontap. Queries the device for supported
+    /// attribute names first, requests those, then stops the stream immediately
+    /// after the first sample so no background sampling is left running.
+    func sysmonSample() throws -> SysmonSample {
+        guard let adapter, let handshake else { throw fail("not connected") }
+        var server: OpaquePointer?
+        try check(remote_server_connect_rsd(adapter, handshake, &server),
+                  "remote_server_connect_rsd failed")
+        guard let server else { throw fail("remote server was null") }
+        defer { remote_server_free(server) }
+
+        var info: OpaquePointer?
+        try check(device_info_new(server, &info), "device_info_new failed")
+        guard let info else { throw fail("device info client was null") }
+        defer { device_info_free(info) }
+
+        func attributeNames(_ fetch: (OpaquePointer,
+                                      UnsafeMutablePointer<UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?>?,
+                                      UnsafeMutablePointer<UInt>?) -> UnsafeMutablePointer<IdeviceFfiError>?) throws -> [String] {
+            var ptr: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+            var count: UInt = 0
+            try check(fetch(info, &ptr, &count), "sysmon attribute query failed")
+            guard let strings = ptr else { return [] }
+            defer { device_info_string_array_free(strings, count) }
+            return (0..<Int(count)).compactMap { strings[$0].map { String(cString: $0) } }
+        }
+
+        let procAttrs = Array(try attributeNames(device_info_sysmon_process_attributes).prefix(40))
+        let sysAttrs = Array(try attributeNames(device_info_sysmon_system_attributes).prefix(40))
+        guard !procAttrs.isEmpty else { throw fail("device returned no sysmon process attributes") }
+
+        var mon: OpaquePointer?
+        try check(sysmontap_new(server, &mon), "sysmontap_new failed")
+        guard let mon else { throw fail("sysmontap client was null") }
+        defer { sysmontap_free(mon) }
+
+        let procCStrings = procAttrs.map { strdup($0) }
+        let sysCStrings = sysAttrs.map { strdup($0) }
+        defer {
+            procCStrings.forEach { free($0) }
+            sysCStrings.forEach { free($0) }
+        }
+        var procPtrs = procCStrings.map { $0.map { UnsafePointer($0) } }
+        var sysPtrs = sysCStrings.map { $0.map { UnsafePointer($0) } }
+        var config = IdeviceSysmontapConfig(
+            interval_ms: 1000,
+            process_attributes: procPtrs.withUnsafeMutableBufferPointer { $0.baseAddress },
+            process_attributes_count: UInt(procAttrs.count),
+            system_attributes: sysPtrs.withUnsafeMutableBufferPointer { $0.baseAddress },
+            system_attributes_count: UInt(sysAttrs.count))
+        try check(sysmontap_set_config(mon, &config), "sysmontap_set_config failed")
+        try check(sysmontap_start(mon), "sysmontap_start failed")
+        defer { _ = sysmontap_stop(mon) }
+
+        var processesOut: plist_t?
+        var systemOut: plist_t?
+        var cpuOut: plist_t?
+        try check(sysmontap_next_sample(mon, &processesOut, &systemOut, &cpuOut),
+                  "sysmontap_next_sample failed")
+        defer {
+            processesOut.map { plist_free($0) }
+            systemOut.map { plist_free($0) }
+            cpuOut.map { plist_free($0) }
+        }
+
+        let nameIdx = procAttrs.firstIndex {
+            ["name", "procname", "execname", "processname"].contains($0.lowercased())
+        }
+        let pidIdx = procAttrs.firstIndex { $0.lowercased() == "pid" }
+        let cpuIdx = procAttrs.firstIndex {
+            let s = $0.lowercased()
+            return s.contains("cpu") && s.contains("usage")
+        } ?? procAttrs.firstIndex { $0.lowercased().contains("cpu") }
+
+        let procDict = plistAny(processesOut) as? [String: Any] ?? [:]
+        let samples: [SysmonProcessSample] = procDict.keys.sorted {
+            (Int($0) ?? Int.max) < (Int($1) ?? Int.max)
+        }.compactMap { key in
+            guard let values = procDict[key] as? [Any] else { return nil }
+            let text = values.map { String(describing: $0) }
+            let pid = Int(key) ?? pidIdx.flatMap { values.indices.contains($0) ? self.intValue(values[$0]) : nil } ?? -1
+            let name = nameIdx.flatMap { values.indices.contains($0) ? text[$0] : nil } ?? key
+            let cpu = cpuIdx.flatMap { values.indices.contains($0) ? self.doubleValue(values[$0]) : nil }
+            return SysmonProcessSample(pid: pid, name: name, cpu: cpu, attributes: text)
+        }.sorted { ($0.cpu ?? 0) > ($1.cpu ?? 0) }
+
+        return SysmonSample(
+            processAttributes: procAttrs,
+            systemAttributes: sysAttrs,
+            processes: samples,
+            system: plistAny(systemOut) as? [String: Any] ?? [:],
+            cpuUsage: plistAny(cpuOut) as? [String: Any] ?? [:])
+    }
+
+    private func plistAny(_ node: plist_t?) -> Any? {
+        guard let node else { return nil }
+        var xml: UnsafeMutablePointer<CChar>?
+        var length: UInt32 = 0
+        guard plist_to_xml(node, &xml, &length) == PLIST_ERR_SUCCESS, let xml else { return nil }
+        defer { free(xml) }
+        return try? PropertyListSerialization.propertyList(from: Data(bytes: xml, count: Int(length)),
+                                                           format: nil)
+    }
+
+    private func intValue(_ value: Any) -> Int? {
+        if let n = value as? Int { return n }
+        if let n = value as? NSNumber { return n.intValue }
+        if let s = value as? String { return Int(s) }
+        return nil
+    }
+
+    private func doubleValue(_ value: Any) -> Double? {
+        if let n = value as? Double { return n }
+        if let n = value as? NSNumber { return n.doubleValue }
+        if let s = value as? String { return Double(s) }
+        return nil
     }
 }
