@@ -319,6 +319,13 @@ impl Sideloader {
         // extension without one.
         let provisioning_profile = profiles.get(&main_app_id.identifier)
             .ok_or_else(|| report!("Missing main app provisioning profile"))?;
+        let profile_override_bytes = match &options.profile_override {
+            Some(path) => Some(
+                std::fs::read(path)
+                    .context(format!("Failed to read profile override {}", path.display()))?,
+            ),
+            None => None,
+        };
         sign::sign(
             &mut app,
             &cert_identity,
@@ -327,7 +334,7 @@ impl Sideloader {
             &special,
             &team,
             &options,
-            options.profile_override.as_deref(),
+            profile_override_bytes.as_deref(),
         )
         .context("Failed to sign app")?;
 

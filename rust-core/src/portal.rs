@@ -25,7 +25,7 @@ use sha1::{Digest as _, Sha1};
 use sha2::Sha256;
 use x509_cert::{
     Certificate,
-    ext::pkix::{AuthorityInfoAccessSyntax, access::AccessDescription, name::GeneralName},
+    ext::pkix::{AccessDescription, AuthorityInfoAccessSyntax, name::GeneralName},
 };
 
 use crate::certs::CertSession;
@@ -77,7 +77,7 @@ async fn find_cert(
 
 fn ocsp_url(cert: &Certificate) -> Option<String> {
     let aia = cert
-        .tbs_certificate
+        .tbs_certificate()
         .get_extension::<AuthorityInfoAccessSyntax>()
         .ok()
         .flatten()?
@@ -154,18 +154,18 @@ fn read_tlv(data: &[u8]) -> Option<(u8, &[u8], &[u8])> {
 /// responder expects.
 fn ocsp_request(cert: &Certificate, issuer: &Certificate) -> Result<Vec<u8>, String> {
     let issuer_name_der = cert
-        .tbs_certificate
-        .issuer
+        .tbs_certificate()
+        .issuer()
         .to_der()
         .map_err(|e| format!("encode issuer name: {e}"))?;
     let issuer_key_der = issuer
-        .tbs_certificate
-        .subject_public_key_info
+        .tbs_certificate()
+        .subject_public_key_info()
         .subject_public_key
         .raw_bytes();
     let serial_der = cert
-        .tbs_certificate
-        .serial_number
+        .tbs_certificate()
+        .serial_number()
         .to_der()
         .map_err(|e| format!("encode serial: {e}"))?;
     let cert_id = tlv(
@@ -269,7 +269,7 @@ pub unsafe extern "C" fn si_cert_inspect(
                 .cert_content
                 .as_ref()
                 .ok_or_else(|| "Apple returned no certificate bytes".to_string())?;
-            let tbs = &cert.tbs_certificate;
+            let tbs = cert.tbs_certificate();
             Ok::<_, String>(json!({
                 "name": portal.name.unwrap_or_default(),
                 "serial_number": portal.serial_number.unwrap_or_default(),
@@ -277,13 +277,13 @@ pub unsafe extern "C" fn si_cert_inspect(
                 "certificate_id": portal.certificate_id.unwrap_or_default(),
                 "status": portal.status.unwrap_or_default(),
                 "expiration": portal.expiration_date.map(|d| d.to_xml_format()).unwrap_or_default(),
-                "subject": tbs.subject.to_string(),
-                "issuer": tbs.issuer.to_string(),
-                "signature_algorithm": tbs.signature.oid.to_string(),
-                "public_key_algorithm": tbs.subject_public_key_info.algorithm.oid.to_string(),
-                "public_key_bits": tbs.subject_public_key_info.subject_public_key.raw_bytes().len() * 8,
-                "not_before": tbs.validity.not_before.to_unix_duration().as_secs(),
-                "not_after": tbs.validity.not_after.to_unix_duration().as_secs(),
+                "subject": tbs.subject().to_string(),
+                "issuer": tbs.issuer().to_string(),
+                "signature_algorithm": tbs.signature().oid.to_string(),
+                "public_key_algorithm": tbs.subject_public_key_info().algorithm.oid.to_string(),
+                "public_key_bits": tbs.subject_public_key_info().subject_public_key.raw_bytes().len() * 8,
+                "not_before": tbs.validity().not_before.to_unix_duration().as_secs(),
+                "not_after": tbs.validity().not_after.to_unix_duration().as_secs(),
                 "sha1_fingerprint": hex::encode(Sha1::digest(der.as_ref())),
                 "sha256_fingerprint": hex::encode(Sha256::digest(der.as_ref())),
                 "ocsp_url": ocsp_url(&cert),
@@ -506,10 +506,18 @@ async fn run_action(
                 return Err(format!("App ID {app_id} is not registered on this team"));
             }
             let mut body = with_team(args, team);
-            body.entry("provisioningProfileName".to_string())
-                .or_insert_with(|| PlistValue::String("SideInstaller".into()));
-            body.entry("distributionType".to_string())
-                .or_insert_with(|| PlistValue::String("limited".into()));
+            if !body.contains_key("provisioningProfileName") {
+                body.insert(
+                    "provisioningProfileName".to_string(),
+                    PlistValue::String("SideInstaller".into()),
+                );
+            }
+            if !body.contains_key("distributionType") {
+                body.insert(
+                    "distributionType".to_string(),
+                    PlistValue::String("limited".into()),
+                );
+            }
             if !body.contains_key("certificateIds") {
                 let certs = dev.list_ios_certs(team).await.map_err(map_err)?;
                 let ids: Vec<PlistValue> = certs
