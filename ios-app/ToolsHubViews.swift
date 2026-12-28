@@ -6,7 +6,7 @@ import SwiftUI
 /// the destination, so a row's title, its status line and where it goes all
 /// live in one place.
 enum ToolDestination: String, Identifiable, Hashable {
-    case device, location, keepAlive
+    case device, location, keepAlive, deviceTools
     case certificates, entitlements, developerPortal, pairing, sideBySide
     case history, storedBuilds, appFiles, injectedLibraries, inspectIPA
     case sources, tweakBrowser, tweakLibrary
@@ -314,6 +314,11 @@ struct ToolsView: View {
                       detailTint: keeper.isRunning ? .green : nil,
                       icon: "clock.badge.checkmark",
                       destination: .keepAlive),
+            ToolEntry(id: "deviceTools",
+                      title: L("Device toolkit"),
+                      detail: L("Profiles, container backup, diagnostics"),
+                      icon: "iphone.gen3.radar.wave",
+                      destination: .deviceTools),
         ]
         var signing: [ToolEntry] = [
             ToolEntry(id: "certificates",
@@ -493,6 +498,7 @@ struct ToolsView: View {
     private func page(_ destination: ToolDestination) -> some View {
         switch destination {
         case .device:           DeviceInfoView()
+        case .deviceTools:      DeviceToolsView()
         case .location:         LocationView(manager: locationManager)
         case .keepAlive:        BackgroundKeeperView()
         case .certificates:     CertsView(manager: certManager)

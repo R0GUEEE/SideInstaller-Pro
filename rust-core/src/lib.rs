@@ -17,6 +17,7 @@ mod logging;
 mod p12;
 mod pairing;
 mod portal;
+mod profiles;
 
 use std::ffi::{c_char, c_void};
 

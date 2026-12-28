@@ -1,0 +1,348 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Device toolkit: installed apps with their real provisioning profiles, plus
+/// on-device diagnostics and sysdiagnose capture. Every device call goes
+/// through `Engine`'s serial device queue so it can't collide with an install.
+struct DeviceToolsView: View {
+    @EnvironmentObject private var loc: Localizer
+    @EnvironmentObject private var engine: Engine
+
+    @State private var tab = 0
+    @State private var apps: [ToolkitApp] = []
+    @State private var search = ""
+    @State private var busy = false
+    @State private var error: String?
+    @State private var selected: ToolkitApp?
+
+    @State private var diagnostics: [String: Any] = [:]
+    @State private var diagnosticsLoaded = false
+    @State private var dryRun = true
+    @State private var diagBusy = false
+    @State private var diagBytes: Int64 = 0
+    @State private var diagNote: String?
+    @State private var capturedFile: URL?
+    @State private var exporting = false
+
+    private var filtered: [ToolkitApp] {
+        let term = search.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !term.isEmpty else { return apps }
+        return apps.filter { $0.name.localizedCaseInsensitiveContains(term)
+            || $0.bundleID.localizedCaseInsensitiveContains(term) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 18) {
+                    BrandHeader(icon: "iphone.gen3.radar.wave", title: L("Device toolkit"),
+                                subtitle: L("Profiles, container backup and diagnostics"), compact: true) {
+                        EmptyView()
+                    }
+                    .cascadeItem(0)
+
+                    Picker("", selection: $tab) {
+                        Text(L("Apps")).tag(0)
+                        Text(L("Diagnostics")).tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .cascadeItem(1)
+
+                    if tab == 0 { appsTab.cascadeItem(2) } else { diagnosticsTab.cascadeItem(2) }
+                }
+                .padding(20)
+                .pageColumn()
+            }
+            .background(AppBackground())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await load() } } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(busy || engine.isRunning)
+                }
+            }
+            .sheet(item: $selected) { app in
+                DeviceToolkitDetailView(app: app)
+            }
+            .fileExporter(isPresented: $exporting, document: capturedFile.map { FileURLDocument(url: $0) },
+                          contentType: .zip, defaultFilename: capturedFile?.lastPathComponent ?? "sysdiagnose.tar.gz") { result in
+                if case .failure(let e) = result { error = e.localizedDescription }
+            }
+            .task { await load() }
+        }
+    }
+
+    // MARK: Apps
+
+    private var appsTab: some View {
+        VStack(spacing: 14) {
+            if let error {
+                PanelCard {
+                    Text(error).font(.footnote).foregroundStyle(.red).textSelection(.enabled)
+                }
+            }
+            TextField(L("Search installed apps"), text: $search)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .padding(12)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+
+            if busy {
+                ProgressView(L("Reading the device…"))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+            } else if filtered.isEmpty {
+                PanelCard {
+                    Text(apps.isEmpty ? L("No installed apps found. Connect and pair the device first.")
+                                      : L("No app matches this search."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            } else {
+                PanelCard {
+                    VStack(spacing: 0) {
+                        ForEach(Array(filtered.enumerated()), id: \.element.id) { index, app in
+                            if index > 0 { Divider().opacity(0.12).padding(.leading, 12) }
+                            Button { selected = app } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "app.badge")
+                                        .foregroundStyle(app.isExpired ? .red : app.isExpiringSoon ? .orange : .accentColor)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(app.name).font(.subheadline.weight(.medium))
+                                        Text(app.bundleID).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                                        if let expiration = app.expiration {
+                                            Text(expiration < Date()
+                                                 ? L("Profile expired %@", expiration.formatted(date: .abbreviated, time: .omitted))
+                                                 : L("Profile expires %@", expiration.formatted(date: .abbreviated, time: .omitted)))
+                                                .font(.caption2)
+                                                .foregroundStyle(app.isExpired ? .red : app.isExpiringSoon ? .orange : .secondary)
+                                        }
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                                }
+                                .padding(.vertical, 10)
+                                .padding(.horizontal, 4)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Diagnostics
+
+    private var diagnosticsTab: some View {
+        VStack(spacing: 14) {
+            if let error {
+                PanelCard {
+                    Text(error).font(.footnote).foregroundStyle(.red).textSelection(.enabled)
+                }
+            }
+            PanelCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(L("Device diagnostics"), systemImage: "stethoscope")
+                        .font(.subheadline.weight(.semibold))
+                    Text(L("Reads battery, NAND and IORegistry data over DiagnosticsRelay without changing anything on the device."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if diagnosticsLoaded {
+                        ForEach(diagnosticRows, id: \.0) { key, value in
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text(key).font(.caption).foregroundStyle(.secondary)
+                                    .frame(width: 110, alignment: .leading)
+                                Text(value).font(.caption.monospaced()).textSelection(.enabled)
+                                Spacer(minLength: 0)
+                            }
+                        }
+                        if diagnosticRows.isEmpty {
+                            Text(L("The device returned no diagnostics fields."))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    Button {
+                        Task { await readDiagnostics() }
+                    } label: {
+                        Label(diagnosticsLoaded ? L("Read again") : L("Read diagnostics"),
+                              systemImage: "arrow.clockwise")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(diagBusy || engine.isRunning)
+                }
+            }
+
+            PanelCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(L("Sysdiagnose"), systemImage: "doc.zipper")
+                        .font(.subheadline.weight(.semibold))
+                    Text(L("A full sysdiagnose can be 1–2 GB and takes minutes. Start with a dry run to verify the link."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Toggle(L("Dry run (small test file)"), isOn: $dryRun)
+                    if diagBusy {
+                        ProgressView(value: diagBytes > 0 ? 1 : 0)
+                        HStack {
+                            Text(L("Received %@", ByteCountFormatter.string(fromByteCount: diagBytes, countStyle: .file)))
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button(L("Cancel"), role: .cancel) { captureCancelled = true }
+                        }
+                    }
+                    Button {
+                        Task { await capture() }
+                    } label: {
+                        Label(L("Capture sysdiagnose"), systemImage: "square.and.arrow.down")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(diagBusy || engine.isRunning)
+                    if let diagNote {
+                        Text(diagNote).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if capturedFile != nil {
+                        Button(L("Share captured file")) { exporting = true }
+                            .buttonStyle(.bordered)
+                    }
+                }
+            }
+
+            PanelCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(L("Crash reports"), systemImage: "exclamationmark.triangle")
+                        .font(.subheadline.weight(.semibold))
+                    Text(L("Bundle the device's crash reports into one ZIP for troubleshooting."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button {
+                        Task { await exportCrashes() }
+                    } label: {
+                        Label(L("Export crash reports"), systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(diagBusy || engine.isRunning)
+                }
+            }
+        }
+    }
+
+    private var diagnosticRows: [(String, String)] {
+        diagnostics.keys.sorted().prefix(40).compactMap { key in
+            guard !(diagnostics[key] is [Any]) else { return nil }
+            let value = diagnostics[key]
+            if let dict = value as? [String: Any] {
+                return (key, "\(dict.count) field(s)")
+            }
+            return (key, value.map { String(describing: $0) } ?? "—")
+        }
+    }
+
+    // MARK: Work
+
+    @State private var captureCancelled = false
+
+    @MainActor
+    private func load() async {
+        guard !busy else { return }
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            let (apps, profiles) = try await engine.sideloadedAppInventory()
+            let index = ProfileInspector.index(profiles)
+            self.apps = apps.compactMap { ToolkitApp(dict: $0, profiles: index) }
+                .sorted { ($0.name).localizedStandardCompare($1.name) == .orderedAscending }
+        } catch {
+            self.error = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+        }
+    }
+
+    @MainActor
+    private func readDiagnostics() async {
+        guard !diagBusy else { return }
+        diagBusy = true
+        defer { diagBusy = false }
+        do {
+            diagnostics = try await engine.diagnosticsSnapshot()
+            diagnosticsLoaded = true
+            error = nil
+        } catch {
+            self.error = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+        }
+    }
+
+    @MainActor
+    private func capture() async {
+        guard !diagBusy else { return }
+        diagBusy = true
+        captureCancelled = false
+        diagBytes = 0
+        diagNote = nil
+        capturedFile = nil
+        defer { diagBusy = false }
+        let name = dryRun ? "sysdiagnose-dryrun.txt" : "sysdiagnose.tar.gz"
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sideinstaller-\(UUID().uuidString)-\(name)")
+        do {
+            _ = try await engine.captureSysdiagnose(to: url, dryRun: dryRun,
+                                                    progress: { diagBytes = $0 },
+                                                    cancel: { captureCancelled })
+            capturedFile = url
+            diagNote = L("Saved %@", ByteCountFormatter.string(fromByteCount: diagBytes, countStyle: .file))
+            exporting = true
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            diagNote = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+        }
+    }
+
+    @MainActor
+    private func exportCrashes() async {
+        guard !diagBusy else { return }
+        diagBusy = true
+        defer { diagBusy = false }
+        do {
+            try await engine.ensurePairingConnection()
+            let reports = try await engine.onDeviceQueue { try engine.connection.crashReports { $0 } }
+            guard !reports.isEmpty else {
+                diagNote = L("No crash reports on the device.")
+                return
+            }
+            let writer = try ContainerArchive.Writer(url: crashArchiveURL)
+            for report in reports {
+                guard let safe = ContainerArchive.safeRelativePath(
+                    report.path.replacingOccurrences(of: ":", with: "_")) else { continue }
+                try writer.addFile(safe, data: report.data)
+            }
+            try writer.finish()
+            capturedFile = crashArchiveURL
+            diagNote = L("Bundled %d report(s).", reports.count)
+            exporting = true
+        } catch {
+            diagNote = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+        }
+    }
+
+    private var crashArchiveURL: URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("sideinstaller-crash-reports-\(UUID().uuidString).zip")
+    }
+}
+
+struct FileURLDocument: FileDocument {
+    static var readableContentTypes: [UTType] = [.zip, .plainText, .data]
+    let url: URL
+    init(url: URL) { self.url = url }
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sideinstaller-import-\(UUID().uuidString)")
+        try data.write(to: tmp)
+        self.url = tmp
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        try FileWrapper(url: url, options: .immediate)
+    }
+}

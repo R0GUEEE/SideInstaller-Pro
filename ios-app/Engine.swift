@@ -3719,7 +3719,7 @@ final class Engine: ObservableObject {
     /// Bring up the device link for a standalone pairing operation, always with
     /// a fresh tunnel: `isConnected` still reads true after iOS tears one down.
     @MainActor
-    private func ensurePairingConnection() async throws {
+    func ensurePairingConnection() async throws {
         // No Wi-Fi check: this all runs over the loopback tunnel.
         guard await tunnelUp() else {
             throw EngineError.message(L("LocalDevVPN isn't connected. Connect it, then try again."))
@@ -3844,6 +3844,62 @@ final class Engine: ObservableObject {
         let profiles = try await onDeviceQueue { try self.connection.provisioningProfiles() }
         log("Apps: \(apps.count) installed, \(profiles.count) provisioning profile(s) on the device.")
         return (apps, profiles)
+    }
+
+    // MARK: - Device toolkit
+
+    /// Every provisioning profile on the device, decoded offline into a map
+    /// keyed by the App ID each profile entitles (wildcards included).
+    @MainActor
+    func deviceToolkitProfiles() async throws -> [String: ProfileSummary] {
+        try await ensurePairingConnection()
+        let blobs = try await onDeviceQueue { try self.connection.provisioningProfiles() }
+        return ProfileInspector.index(blobs)
+    }
+
+    @MainActor
+    func containerUsage(bundleID: String) async throws -> ContainerUsage {
+        try await ensurePairingConnection()
+        return try await onDeviceQueue { try self.connection.containerUsage(bundleID: bundleID) }
+    }
+
+    @MainActor
+    func exportAppContainer(bundleID: String, full: Bool, to url: URL,
+                            progress: @escaping (ContainerTransferProgress) -> Void,
+                            cancel: @escaping () -> Bool) async throws -> ContainerTransferSummary {
+        try await ensurePairingConnection()
+        return try await onDeviceQueue {
+            try self.connection.exportContainer(bundleID: bundleID, full: full,
+                                                to: url, progress: progress, cancel: cancel)
+        }
+    }
+
+    @MainActor
+    func importAppContainer(bundleID: String, from url: URL,
+                            progress: @escaping (ContainerTransferProgress) -> Void,
+                            cancel: @escaping () -> Bool) async throws -> ContainerTransferSummary {
+        try await ensurePairingConnection()
+        return try await onDeviceQueue {
+            try self.connection.importContainer(bundleID: bundleID, from: url,
+                                                progress: progress, cancel: cancel)
+        }
+    }
+
+    @MainActor
+    func captureSysdiagnose(to url: URL, dryRun: Bool,
+                            progress: @escaping (Int64) -> Void,
+                            cancel: @escaping () -> Bool) async throws -> URL {
+        try await ensurePairingConnection()
+        return try await onDeviceQueue {
+            try self.connection.captureSysdiagnose(to: url, dryRun: dryRun,
+                                                   progress: progress, cancel: cancel)
+        }
+    }
+
+    @MainActor
+    func diagnosticsSnapshot() async throws -> [String: Any] {
+        try await ensurePairingConnection()
+        return try await onDeviceQueue { try self.connection.diagnosticsSnapshot() }
     }
 
     // MARK: Refreshing what's already installed

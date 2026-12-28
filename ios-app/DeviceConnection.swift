@@ -2089,4 +2089,244 @@ extension DeviceConnection {
         return (0..<count).compactMap { entries[$0].map { String(cString: $0) } }
             .filter { $0 != "." && $0 != ".." }
     }
+
+    // MARK: - Device toolkit (container backup, diagnostics, sysdiagnose)
+
+    private static let toolkitMaxEntries = 20_000
+    private static let toolkitMaxBytes: Int64 = 2 * 1024 * 1024 * 1024
+
+    /// Sizes of the top-level folders in an app's full container, read over AFC
+    /// without pulling their contents into memory.
+    func containerUsage(bundleID: String) throws -> ContainerUsage {
+        try withAppContainer(bundleID, reachingLibrary: true) { afc in
+            var folders: [String: (bytes: Int64, files: Int)] = [:]
+            var total: Int64 = 0
+            var files = 0
+            var dirs = 0
+            var remaining = Self.toolkitMaxEntries
+            let deadline = Date().addingTimeInterval(45)
+
+            func walk(_ path: String, bucket: String, depth: Int) throws {
+                remaining -= 1
+                guard remaining >= 0, depth < 64, Date() < deadline else {
+                    throw fail("Container exceeds the measurement limit (20,000 items / 45 s).")
+                }
+                let info = path == "/" ? nil : try appFileInfo(afc, path: path)
+                if let info, info.isLink { return }
+                if info == nil || info!.isDirectory {
+                    dirs += 1
+                    for name in try appFileNames(afc, path: path) {
+                        guard let child = AppFilePath.child(name, of: path) else { throw fail("Invalid file name.") }
+                        let next = path == "/" && ["Documents", "Library", "tmp"].contains(name) ? name : bucket
+                        try walk(child, bucket: next, depth: depth + 1)
+                    }
+                } else {
+                    files += 1
+                    let size = info!.size
+                    total += size
+                    guard total <= Self.toolkitMaxBytes else { throw fail("Container exceeds 2 GiB.") }
+                    var entry = folders[bucket] ?? (0, 0)
+                    entry.bytes += size
+                    entry.files += 1
+                    folders[bucket] = entry
+                }
+            }
+
+            try walk("/", bucket: "Other", depth: 0)
+            let breakdown = ["Documents", "Library", "tmp", "Other"].compactMap { name -> ContainerUsage.FolderUsage? in
+                guard let f = folders[name], f.files > 0 || f.bytes > 0 else { return nil }
+                return ContainerUsage.FolderUsage(name: name, bytes: f.bytes, files: f.files)
+            }
+            return ContainerUsage(bundleID: bundleID, totalBytes: total, fileCount: files,
+                                  folderCount: dirs, folders: breakdown)
+        }
+    }
+
+    /// Export an app's container (or just its Documents folder) into a ZIP file
+    /// at `archiveURL`. Symbolic links are skipped; symlink traversal is never
+    /// followed. `cancel` is polled between entries.
+    func exportContainer(bundleID: String, full: Bool, to archiveURL: URL,
+                         progress: @escaping (ContainerTransferProgress) -> Void,
+                         cancel: @escaping () -> Bool) throws -> ContainerTransferSummary {
+        guard bundleID != Bundle.main.bundleIdentifier else {
+            throw fail("Use Stored builds to back up SideInstaller's own files.")
+        }
+        let root = full ? "/" : "/Documents"
+        let writer = try ContainerArchive.Writer(url: archiveURL)
+        do {
+            let summary = try withAppContainer(bundleID, reachingLibrary: full) { afc in
+                try validateAppDirectory(afc, path: root, root: "/")
+                var files = 0
+                var bytes: Int64 = 0
+                var skipped = 0
+                var remaining = Self.toolkitMaxEntries
+                let deadline = Date().addingTimeInterval(600)
+
+                func walk(_ path: String, relative: String, depth: Int) throws {
+                    if cancel() { throw fail("Export cancelled.") }
+                    remaining -= 1
+                    guard remaining >= 0, depth < 64, Date() < deadline else {
+                        throw fail("Container exceeds the export limit (20,000 items / 10 min).")
+                    }
+                    if path != root {
+                        let info = try appFileInfo(afc, path: path)
+                        if info.isLink { skipped += 1; return }
+                        guard let rel = ContainerArchive.safeRelativePath(relative) else {
+                            throw fail("Invalid container path: \(relative)")
+                        }
+                        if !info.isDirectory {
+                            let data = try readAFCFile(afc, path: path, expected: info.size)
+                            try writer.addFile(rel, data: data)
+                            files += 1
+                            bytes += Int64(data.count)
+                            progress(ContainerTransferProgress(filesDone: files, bytesDone: bytes, currentPath: relative))
+                            return
+                        }
+                        try writer.addDirectory(rel)
+                    }
+                    for name in try appFileNames(afc, path: path) {
+                        guard let child = AppFilePath.child(name, of: path) else { throw fail("Invalid file name.") }
+                        let childRel = relative.isEmpty ? name : relative + "/" + name
+                        try walk(child, relative: childRel, depth: depth + 1)
+                    }
+                }
+                try walk(root, relative: "", depth: 0)
+                return ContainerTransferSummary(files: files, bytes: bytes, skipped: skipped)
+            }
+            try writer.finish()
+            return summary
+        } catch {
+            try? FileManager.default.removeItem(at: archiveURL)
+            throw error
+        }
+    }
+
+    /// Restore files from a ZIP produced by `exportContainer` into the app's
+    /// full container. Rejects traversal, absolute paths and symlinks.
+    func importContainer(bundleID: String, from archiveURL: URL,
+                         progress: @escaping (ContainerTransferProgress) -> Void,
+                         cancel: @escaping () -> Bool) throws -> ContainerTransferSummary {
+        guard bundleID != Bundle.main.bundleIdentifier else {
+            throw fail("Use Stored builds to restore SideInstaller's own files.")
+        }
+        let entries = try ContainerArchive.readCentralDirectory(archiveURL)
+        let reader = try FileHandle(forReadingFrom: archiveURL)
+        defer { try? reader.close() }
+        return try withAppContainer(bundleID, reachingLibrary: true) { afc in
+            try validateAppDirectory(afc, path: "/", root: "/")
+            var files = 0
+            var bytes: Int64 = 0
+            var directories = 0
+            for entry in entries {
+                if cancel() { throw fail("Import cancelled.") }
+                let remote = "/" + entry.path
+                guard AppFilePath.valid(remote, root: "/") else {
+                    throw fail("Unsafe path in archive: \(entry.path)")
+                }
+                if entry.isDirectory {
+                    makeRemoteDirectories(afc, forFileAt: remote + "/placeholder")
+                    _ = remote.withCString { afc_make_directory(afc, $0) }
+                    directories += 1
+                    continue
+                }
+                let data = try ContainerArchive.readEntry(entry, from: reader)
+                makeRemoteDirectories(afc, forFileAt: remote)
+                try write(afc, data: data, to: remote)
+                files += 1
+                bytes += Int64(data.count)
+                progress(ContainerTransferProgress(filesDone: files, bytesDone: bytes, currentPath: entry.path))
+            }
+            return ContainerTransferSummary(files: files, bytes: bytes, skipped: directories)
+        }
+    }
+
+    /// Read an AFC file in 1 MiB chunks, freeing each chunk from idevice.
+    private func readAFCFile(_ afc: OpaquePointer, path: String, expected: Int64) throws -> Data {
+        guard expected <= Int64(ContainerArchive.maxUncompressedFile) else {
+            throw fail("\(path) exceeds the 256 MiB per-file backup limit.")
+        }
+        var file: OpaquePointer?
+        try check(path.withCString { afc_file_open(afc, $0, AfcRdOnly, &file) },
+                  "afc_file_open(\(path), read) failed")
+        guard let file else { throw fail("AFC read handle was null") }
+        defer { _ = afc_file_close(file) }
+        var out = Data()
+        out.reserveCapacity(Int(max(0, expected)))
+        let chunk = 1 << 20
+        while true {
+            var data: UnsafeMutablePointer<UInt8>?
+            var got = 0
+            try check(afc_file_read(file, &data, UInt(chunk), &got), "afc_file_read(\(path)) failed")
+            guard let data, got > 0 else { break }
+            out.append(Data(bytes: data, count: got))
+            idevice_data_free(data, UInt(got))
+        }
+        return out
+    }
+
+    /// Capture a sysdiagnose archive from the device's DiagnosticsService over
+    /// RSD. A dry run asks the device for a small text file instead of the
+    /// usual 1–2 GB bundle. Streams to disk; never buffers the archive in RAM.
+    func captureSysdiagnose(to url: URL, dryRun: Bool,
+                            progress: @escaping (Int64) -> Void,
+                            cancel: @escaping () -> Bool) throws -> URL {
+        guard let adapter, let handshake else { throw fail("not connected") }
+        var client: OpaquePointer?
+        try check(diagnostics_service_connect_rsd(adapter, handshake, &client),
+                  "diagnostics_service_connect_rsd failed")
+        guard let client else { throw fail("diagnostics service was null") }
+        defer { diagnostics_service_free(client) }
+
+        var filename: UnsafeMutablePointer<CChar>?
+        var expected: UInt = 0
+        var stream: OpaquePointer?
+        try check(diagnostics_service_capture_sysdiagnose(client, dryRun, &filename, &expected, &stream),
+                  "diagnostics_service_capture_sysdiagnose failed")
+        guard let stream else { throw fail("sysdiagnose stream was null") }
+        defer {
+            if let filename { idevice_string_free(filename) }
+            sysdiagnose_stream_free(stream)
+        }
+
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        let out = try FileHandle(forWritingTo: url)
+        defer { try? out.close() }
+        var written: Int64 = 0
+        while true {
+            if cancel() { throw fail("Sysdiagnose capture cancelled.") }
+            var data: UnsafeMutablePointer<UInt8>?
+            var len: UInt = 0
+            try check(sysdiagnose_stream_next(stream, &data, &len), "sysdiagnose_stream_next failed")
+            guard let data, len > 0 else { break }
+            let chunk = Data(bytes: data, count: Int(len))
+            idevice_data_free(data, len)
+            try out.write(contentsOf: chunk)
+            written += Int64(len)
+            progress(written)
+        }
+        return url
+    }
+
+    /// Battery, NAND and IORegistry/MobileGestalt snapshot via DiagnosticsRelay.
+    func diagnosticsSnapshot() throws -> [String: Any] {
+        guard let adapter, let handshake else { throw fail("not connected") }
+        var client: OpaquePointer?
+        try check(diagnostics_relay_client_connect_rsd(adapter, handshake, &client),
+                  "diagnostics_relay_client_connect_rsd failed")
+        guard let client else { throw fail("diagnostics relay client was null") }
+        defer { diagnostics_relay_client_free(client) }
+
+        var result: plist_t?
+        try check(diagnostics_relay_client_all(client, &result), "diagnostics_relay_client_all failed")
+        guard let result else { return [:] }
+        defer { plist_free(result) }
+        var xml: UnsafeMutablePointer<CChar>?
+        var length: UInt32 = 0
+        guard plist_to_xml(result, &xml, &length) == PLIST_ERR_SUCCESS, let xml else {
+            throw fail("could not encode diagnostics plist")
+        }
+        defer { free(xml) }
+        let data = Data(bytes: xml, count: Int(length))
+        return (try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]) ?? [:]
+    }
 }

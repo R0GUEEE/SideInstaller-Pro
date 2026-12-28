@@ -367,6 +367,15 @@ int32_t si_portal_action(CertSession *session,
                          char **out_json,
                          char **out_error);
 
+// Inspect a raw CMS-signed .mobileprovision blob (as returned by misagent).
+// BLOCKS briefly for parsing. On success *out_json is a heap JSON object with
+// name, uuid, team_id, app_id, wildcard, creation_date, expiration_date,
+// expired, type, devices, entitlements and certificates; free with si_string_free.
+int32_t si_profile_inspect(const uint8_t *data,
+                           uintptr_t len,
+                           char **out_json,
+                           char **out_error);
+
 #ifdef __cplusplus
 }
 #endif
