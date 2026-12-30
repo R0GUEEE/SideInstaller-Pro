@@ -1117,4 +1117,103 @@ let chineseStrings: [String: String] = [
         "使用非官方副本？",
     "If this copy was changed, it can send your Apple ID and password to someone else. Continue only if you trust where it came from.":
         "如果此副本被修改过，它可能会把你的 Apple ID 和密码发送给他人。只有在你信任其来源时才继续。",
+
+    // MARK: - Device toolkit & refreshed UI
+
+    "Device toolkit":
+        "设备工具包",
+    "Profiles, container backup and diagnostics":
+        "描述文件、容器备份与诊断",
+    "Profiles, container backup, diagnostics":
+        "描述文件、备份与诊断",
+    "Apps":
+        "应用",
+    "Diagnostics":
+        "诊断",
+    "Expiring":
+        "即将过期",
+    "Signed":
+        "已签名",
+    "All":
+        "全部",
+    "Filter":
+        "筛选",
+    "Search installed apps":
+        "搜索已安装应用",
+    "No installed apps found":
+        "未找到已安装应用",
+    "No apps match this filter":
+        "没有符合筛选的应用",
+    "Connect and pair the device, then pull to refresh.":
+        "连接并配对设备，然后下拉刷新。",
+    "Try a different search or filter.":
+        "试试其他搜索或筛选条件。",
+    "Read again":
+        "重新读取",
+    "Installed app":
+        "已安装应用",
+    "Profile":
+        "描述文件",
+    "Expires":
+        "到期",
+    "Container data":
+        "容器数据",
+    "Measure container":
+        "测量容器",
+    "Total":
+        "总计",
+    "Backup & restore":
+        "备份与恢复",
+    "Encrypt backup (AES-256-GCM)":
+        "加密备份 (AES-256-GCM)",
+    "Backup passphrase":
+        "备份密码",
+    "Keep this passphrase safe — it cannot be recovered.":
+        "请妥善保存此密码——无法找回。",
+    "Import ZIP":
+        "导入 ZIP",
+    "Launch":
+        "启动",
+    "Launch app":
+        "启动应用",
+    "Launch with JIT":
+        "以 JIT 启动",
+    "JIT":
+        "JIT",
+    "Stop JIT session":
+        "停止 JIT 会话",
+    "Uninstall app":
+        "卸载应用",
+    "Device diagnostics":
+        "设备诊断",
+    "Read diagnostics":
+        "读取诊断",
+    "Sysdiagnose":
+        "系统诊断",
+    "Capture sysdiagnose":
+        "捕获系统诊断",
+    "Dry run (small test file)":
+        "试运行（小测试文件）",
+    "Processes & CPU":
+        "进程与 CPU",
+    "Running apps":
+        "运行中的应用",
+    "Sample CPU":
+        "采样 CPU",
+    "Crash reports":
+        "崩溃报告",
+    "Export crash reports":
+        "导出崩溃报告",
+    "No device":
+        "无设备",
+    "Tunnel on":
+        "隧道已连接",
+    "%ld queued":
+        "%ld 个排队中",
+    "Passphrase":
+        "密码",
+    "Restore":
+        "恢复",
+    "Copy %@":
+        "复制 %@",
 ]

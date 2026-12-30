@@ -1143,4 +1143,103 @@ let portugueseStrings: [String: String] = [
         "Usar uma cópia não oficial?",
     "If this copy was changed, it can send your Apple ID and password to someone else. Continue only if you trust where it came from.":
         "Se esta cópia foi alterada, ela pode enviar seu Apple ID e sua senha para outra pessoa. Continue apenas se você confia na origem dela.",
+
+    // MARK: - Device toolkit & refreshed UI
+
+    "Device toolkit":
+        "Kit de dispositivo",
+    "Profiles, container backup and diagnostics":
+        "Perfis, backup de contêiner e diagnósticos",
+    "Profiles, container backup, diagnostics":
+        "Perfis, backup e diagnósticos",
+    "Apps":
+        "Apps",
+    "Diagnostics":
+        "Diagnostics",
+    "Expiring":
+        "Expirando",
+    "Signed":
+        "Assinado",
+    "All":
+        "Todos",
+    "Filter":
+        "Filtro",
+    "Search installed apps":
+        "Buscar apps instaladas",
+    "No installed apps found":
+        "Nenhum app encontrado",
+    "No apps match this filter":
+        "Nenhum app corresponde ao filtro",
+    "Connect and pair the device, then pull to refresh.":
+        "Conecte e pareie o dispositivo e puxe para atualizar.",
+    "Try a different search or filter.":
+        "Tente outra busca ou filtro.",
+    "Read again":
+        "Ler novamente",
+    "Installed app":
+        "App instalada",
+    "Profile":
+        "Perfil",
+    "Expires":
+        "Expira",
+    "Container data":
+        "Dados do contêiner",
+    "Measure container":
+        "Medir contêiner",
+    "Total":
+        "Total",
+    "Backup & restore":
+        "Backup e restauração",
+    "Encrypt backup (AES-256-GCM)":
+        "Criptografar backup (AES-256-GCM)",
+    "Backup passphrase":
+        "Frase secreta do backup",
+    "Keep this passphrase safe — it cannot be recovered.":
+        "Guarde esta frase secreta — não pode ser recuperada.",
+    "Import ZIP":
+        "Importar ZIP",
+    "Launch":
+        "Abrir",
+    "Launch app":
+        "Abrir app",
+    "Launch with JIT":
+        "Abrir com JIT",
+    "JIT":
+        "JIT",
+    "Stop JIT session":
+        "Encerrar sessão JIT",
+    "Uninstall app":
+        "Desinstalar app",
+    "Device diagnostics":
+        "Diagnósticos do dispositivo",
+    "Read diagnostics":
+        "Ler diagnósticos",
+    "Sysdiagnose":
+        "Sysdiagnose",
+    "Capture sysdiagnose":
+        "Capturar sysdiagnose",
+    "Dry run (small test file)":
+        "Simulação (arquivo pequeno)",
+    "Processes & CPU":
+        "Processos e CPU",
+    "Running apps":
+        "Apps em execução",
+    "Sample CPU":
+        "Amostrar CPU",
+    "Crash reports":
+        "Relatórios de falha",
+    "Export crash reports":
+        "Exportar relatórios de falha",
+    "No device":
+        "Sem dispositivo",
+    "Tunnel on":
+        "Túnel ativo",
+    "%ld queued":
+        "%ld na fila",
+    "Passphrase":
+        "Frase secreta",
+    "Restore":
+        "Restaurar",
+    "Copy %@":
+        "Copiar %@",
 ]

@@ -1123,4 +1123,103 @@ let koreanStrings: [String: String] = [
         "비공식 복사본을 사용하시겠습니까?",
     "If this copy was changed, it can send your Apple ID and password to someone else. Continue only if you trust where it came from.":
         "이 복사본이 변경되었다면 Apple ID와 암호를 다른 사람에게 보낼 수 있습니다. 출처를 신뢰하는 경우에만 계속하세요.",
+
+    // MARK: - Device toolkit & refreshed UI
+
+    "Device toolkit":
+        "기기 도구 모음",
+    "Profiles, container backup and diagnostics":
+        "프로필, 컨테이너 백업 및 진단",
+    "Profiles, container backup, diagnostics":
+        "프로필, 백업 및 진단",
+    "Apps":
+        "앱",
+    "Diagnostics":
+        "진단",
+    "Expiring":
+        "만료 예정",
+    "Signed":
+        "서명됨",
+    "All":
+        "전체",
+    "Filter":
+        "필터",
+    "Search installed apps":
+        "설치된 앱 검색",
+    "No installed apps found":
+        "설치된 앱이 없습니다",
+    "No apps match this filter":
+        "필터와 일치하는 앱이 없습니다",
+    "Connect and pair the device, then pull to refresh.":
+        "기기를 연결하고 페어링한 뒤 당겨서 새로고침하세요.",
+    "Try a different search or filter.":
+        "다른 검색어나 필터를 사용해 보세요.",
+    "Read again":
+        "다시 읽기",
+    "Installed app":
+        "설치된 앱",
+    "Profile":
+        "프로필",
+    "Expires":
+        "만료",
+    "Container data":
+        "컨테이너 데이터",
+    "Measure container":
+        "컨테이너 측정",
+    "Total":
+        "총계",
+    "Backup & restore":
+        "백업 및 복원",
+    "Encrypt backup (AES-256-GCM)":
+        "백업 암호화 (AES-256-GCM)",
+    "Backup passphrase":
+        "백업 암호문",
+    "Keep this passphrase safe — it cannot be recovered.":
+        "이 암호문은 복구할 수 없으니 안전하게 보관하세요.",
+    "Import ZIP":
+        "ZIP 가져오기",
+    "Launch":
+        "실행",
+    "Launch app":
+        "앱 실행",
+    "Launch with JIT":
+        "JIT으로 실행",
+    "JIT":
+        "JIT",
+    "Stop JIT session":
+        "JIT 세션 중지",
+    "Uninstall app":
+        "앱 삭제",
+    "Device diagnostics":
+        "기기 진단",
+    "Read diagnostics":
+        "진단 읽기",
+    "Sysdiagnose":
+        "시스진단",
+    "Capture sysdiagnose":
+        "시스진단 캡처",
+    "Dry run (small test file)":
+        "시험 실행 (작은 테스트 파일)",
+    "Processes & CPU":
+        "프로세스 및 CPU",
+    "Running apps":
+        "실행 중인 앱",
+    "Sample CPU":
+        "CPU 샘플링",
+    "Crash reports":
+        "크래시 리포트",
+    "Export crash reports":
+        "크래시 리포트 내보내기",
+    "No device":
+        "기기 없음",
+    "Tunnel on":
+        "터널 연결됨",
+    "%ld queued":
+        "%ld개 대기 중",
+    "Passphrase":
+        "암호문",
+    "Restore":
+        "복원",
+    "Copy %@":
+        "%@ 복사",
 ]

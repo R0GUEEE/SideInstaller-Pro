@@ -1122,4 +1122,103 @@ let japaneseStrings: [String: String] = [
         "非公式のコピーを使用しますか？",
     "If this copy was changed, it can send your Apple ID and password to someone else. Continue only if you trust where it came from.":
         "このコピーが改変されている場合、Apple ID とパスワードが第三者に送信される可能性があります。入手元を信頼できる場合のみ続行してください。",
+
+    // MARK: - Device toolkit & refreshed UI
+
+    "Device toolkit":
+        "デバイスツールキット",
+    "Profiles, container backup and diagnostics":
+        "プロファイル・コンテナ备份と診断",
+    "Profiles, container backup, diagnostics":
+        "プロファイル・バックアップ・診断",
+    "Apps":
+        "アプリ",
+    "Diagnostics":
+        "診断",
+    "Expiring":
+        "まもなく期限切れ",
+    "Signed":
+        "署名済み",
+    "All":
+        "すべて",
+    "Filter":
+        "フィルター",
+    "Search installed apps":
+        "インストール済みアプリを検索",
+    "No installed apps found":
+        "インストール済みアプリがありません",
+    "No apps match this filter":
+        "フィルターに一致するアプリがありません",
+    "Connect and pair the device, then pull to refresh.":
+        "デバイスを接続してペアリングし、引っ張って更新してください。",
+    "Try a different search or filter.":
+        "別の検索語やフィルターをお試しください。",
+    "Read again":
+        "再読み込み",
+    "Installed app":
+        "インストール済みアプリ",
+    "Profile":
+        "プロファイル",
+    "Expires":
+        "有効期限",
+    "Container data":
+        "コンテナデータ",
+    "Measure container":
+        "コンテナを計測",
+    "Total":
+        "合計",
+    "Backup & restore":
+        "バックアップと復元",
+    "Encrypt backup (AES-256-GCM)":
+        "バックアップを暗号化 (AES-256-GCM)",
+    "Backup passphrase":
+        "バックアップのパスフレーズ",
+    "Keep this passphrase safe — it cannot be recovered.":
+        "このパスフレーズは再取得できません。大切に保管してください。",
+    "Import ZIP":
+        "ZIP を読み込む",
+    "Launch":
+        "起動",
+    "Launch app":
+        "アプリを起動",
+    "Launch with JIT":
+        "JIT で起動",
+    "JIT":
+        "JIT",
+    "Stop JIT session":
+        "JIT セッションを停止",
+    "Uninstall app":
+        "アプリを削除",
+    "Device diagnostics":
+        "デバイス診断",
+    "Read diagnostics":
+        "診断を読み取る",
+    "Sysdiagnose":
+        "Sysdiagnose",
+    "Capture sysdiagnose":
+        "Sysdiagnose を取得",
+    "Dry run (small test file)":
+        "ドライラン（小さなテストファイル）",
+    "Processes & CPU":
+        "プロセスと CPU",
+    "Running apps":
+        "実行中のアプリ",
+    "Sample CPU":
+        "CPU をサンプリング",
+    "Crash reports":
+        "クラッシュレポート",
+    "Export crash reports":
+        "クラッシュレポートを書き出す",
+    "No device":
+        "デバイスなし",
+    "Tunnel on":
+        "トンネル接続中",
+    "%ld queued":
+        "%ld 件待機中",
+    "Passphrase":
+        "パスフレーズ",
+    "Restore":
+        "復元",
+    "Copy %@":
+        "%@ をコピー",
 ]

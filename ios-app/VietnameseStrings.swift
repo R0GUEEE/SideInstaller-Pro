@@ -1148,4 +1148,103 @@ let vietnameseStrings: [String: String] = [
         "Dùng bản không chính thức?",
     "If this copy was changed, it can send your Apple ID and password to someone else. Continue only if you trust where it came from.":
         "Nếu bản này đã bị chỉnh sửa, nó có thể gửi Apple ID và mật khẩu của bạn cho người khác. Chỉ tiếp tục nếu bạn tin tưởng nguồn tải.",
+
+    // MARK: - Device toolkit & refreshed UI
+
+    "Device toolkit":
+        "Bộ công cụ thiết bị",
+    "Profiles, container backup and diagnostics":
+        "Hồ sơ, sao lưu vùng chứa và chẩn đoán",
+    "Profiles, container backup, diagnostics":
+        "Hồ sơ, sao lưu và chẩn đoán",
+    "Apps":
+        "Ứng dụng",
+    "Diagnostics":
+        "Chẩn đoán",
+    "Expiring":
+        "Sắp hết hạn",
+    "Signed":
+        "Đã ký",
+    "All":
+        "Tất cả",
+    "Filter":
+        "Bộ lọc",
+    "Search installed apps":
+        "Tìm ứng dụng đã cài",
+    "No installed apps found":
+        "Không tìm thấy ứng dụng nào",
+    "No apps match this filter":
+        "Không có ứng dụng nào khớp",
+    "Connect and pair the device, then pull to refresh.":
+        "Kết nối và ghép nối thiết bị, rồi kéo để làm mới.",
+    "Try a different search or filter.":
+        "Thử từ khóa hoặc bộ lọc khác.",
+    "Read again":
+        "Đọc lại",
+    "Installed app":
+        "Ứng dụng đã cài",
+    "Profile":
+        "Hồ sơ",
+    "Expires":
+        "Hết hạn",
+    "Container data":
+        "Dữ liệu vùng chứa",
+    "Measure container":
+        "Đo vùng chứa",
+    "Total":
+        "Tổng",
+    "Backup & restore":
+        "Sao lưu & khôi phục",
+    "Encrypt backup (AES-256-GCM)":
+        "Mã hóa bản sao lưu (AES-256-GCM)",
+    "Backup passphrase":
+        "Mật khẩu sao lưu",
+    "Keep this passphrase safe — it cannot be recovered.":
+        "Hãy giữ mật khẩu này — không thể khôi phục.",
+    "Import ZIP":
+        "Nhập ZIP",
+    "Launch":
+        "Mở",
+    "Launch app":
+        "Mở ứng dụng",
+    "Launch with JIT":
+        "Mở với JIT",
+    "JIT":
+        "JIT",
+    "Stop JIT session":
+        "Dừng phiên JIT",
+    "Uninstall app":
+        "Gỡ ứng dụng",
+    "Device diagnostics":
+        "Chẩn đoán thiết bị",
+    "Read diagnostics":
+        "Đọc chẩn đoán",
+    "Sysdiagnose":
+        "Sysdiagnose",
+    "Capture sysdiagnose":
+        "Thu thập sysdiagnose",
+    "Dry run (small test file)":
+        "Chạy thử (tệp nhỏ)",
+    "Processes & CPU":
+        "Tiến trình & CPU",
+    "Running apps":
+        "Ứng dụng đang chạy",
+    "Sample CPU":
+        "Lấy mẫu CPU",
+    "Crash reports":
+        "Báo cáo lỗi",
+    "Export crash reports":
+        "Xuất báo cáo lỗi",
+    "No device":
+        "Không có thiết bị",
+    "Tunnel on":
+        "Đang có đường hầm",
+    "%ld queued":
+        "%ld đang chờ",
+    "Passphrase":
+        "Mật khẩu",
+    "Restore":
+        "Khôi phục",
+    "Copy %@":
+        "Sao chép %@",
 ]

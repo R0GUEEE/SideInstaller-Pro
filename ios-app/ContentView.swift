@@ -49,21 +49,22 @@ struct ContentView: View {
                     // What blocks a run comes first: an unsupported iOS, Wi-Fi
                     // if this run must pair, the missing tunnel.
                     requirements.cascadeItem(1)
-                    installCard.cascadeItem(2)
-                    signingCard.cascadeItem(3)
-                    configCard.cascadeItem(4)
+                    readinessStrip.cascadeItem(2)
+                    installCard.cascadeItem(3)
+                    signingCard.cascadeItem(4)
+                    configCard.cascadeItem(5)
                     // The action sits under the configuration it acts on, not
                     // pinned over it: nothing is hidden behind a dock.
-                    installSurface.cascadeItem(5)
+                    installSurface.cascadeItem(6)
                     if showProgress && !engine.isRunning {
-                        installButton.cascadeItem(6)
+                        installButton.cascadeItem(7)
                     }
                     // Everything that isn't the next install: queued builds, a
                     // link on the clipboard, the pairing file.
-                    activity.cascadeItem(7)
+                    activity.cascadeItem(8)
                     // Guides, the pairing code, errors and success show as
                     // `InstallPopup`, which `RootView` lays over the app.
-                    footer.cascadeItem(8)
+                    footer.cascadeItem(9)
                 }
                 .padding(20)
                 .pageColumn()
@@ -254,6 +255,32 @@ struct ContentView: View {
     }
 
     // MARK: Layout pieces
+
+    /// Readiness strip: device, tunnel, queue and the app ID currently
+    /// configured, at a glance and tappable where there is an action.
+    private var readinessStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                DashboardPill(text: engine.deviceSummary ?? L("No device"),
+                              icon: "iphone",
+                              tint: engine.deviceSummary != nil ? .green : .secondary)
+                DashboardPill(text: engine.vpnConnected ? L("Tunnel on") : L("Tunnel off"),
+                              icon: engine.vpnConnected ? "checkmark.shield.fill" : "shield.slash.fill",
+                              tint: engine.vpnConnected ? .green : .orange)
+                if !queue.pending.isEmpty {
+                    DashboardPill(text: L("%ld queued", queue.pending.count),
+                                  icon: "list.bullet.rectangle",
+                                  tint: Theme.accent2) { queue.start() }
+                }
+                if !appConfig.config.bundleIdentifier.isEmpty {
+                    DashboardPill(text: appConfig.config.bundleIdentifier,
+                                  icon: "app.badge",
+                                  tint: Theme.accent2) { showAppConfig = true }
+                }
+            }
+            .padding(.horizontal, 1)
+        }
+    }
 
     /// The blocking requirements, most important first.
     @ViewBuilder

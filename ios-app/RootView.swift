@@ -102,6 +102,7 @@ struct RootView: View {
                 .tabItem { Label(L("Tools"), systemImage: "wrench.and.screwdriver") }
                 .tag(Page.tools)
         }
+        .tint(Theme.accent)
         // Animate the backdrop to the new tab's level.
         .onChange(of: page) { _, page in Backdrop.settle(on: page.wash) }
         // A run started from Tools (a source's app, or an inspected .ipa)

@@ -135,17 +135,7 @@ struct DeviceToolkitDetailView: View {
                                 .disabled(busy || engine.isRunning)
                             }
                             if let transfer {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    ProgressView(value: Double(transfer.filesDone),
-                                                 total: Double(max(1, transfer.filesDone + 1)))
-                                    Text(L("%d file(s) · %@", transfer.filesDone,
-                                           ByteCountFormatter.string(fromByteCount: transfer.bytesDone, countStyle: .file)))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                    Text(transfer.currentPath).font(.caption2.monospaced())
-                                        .lineLimit(1).foregroundStyle(.tertiary)
-                                    Button(L("Cancel"), role: .cancel) { cancelTransfer = true }
-                                        .font(.caption)
-                                }
+                                TransferProgressCard(progress: transfer) { cancelTransfer = true }
                             }
                             if let note {
                                 Text(note).font(.footnote).foregroundStyle(.secondary)
@@ -184,6 +174,7 @@ struct DeviceToolkitDetailView: View {
                 .padding(20)
                 .pageColumn()
             }
+            .refreshable { await measure() }
             .navigationTitle(app.name)
             .navigationBarTitleDisplayMode(.inline)
             .background(AppBackground())
@@ -225,11 +216,7 @@ struct DeviceToolkitDetailView: View {
     }
 
     private func kv(_ key: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(key).font(.caption).foregroundStyle(.secondary).frame(width: 96, alignment: .leading)
-            Text(value).font(.caption.monospaced()).textSelection(.enabled)
-            Spacer(minLength: 0)
-        }
+        KeyValueRow(label: key, value: value, copyable: true)
     }
 
     @MainActor

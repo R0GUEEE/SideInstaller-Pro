@@ -1156,4 +1156,103 @@ let frenchStrings: [String: String] = [
         "Utiliser une copie non officielle ?",
     "If this copy was changed, it can send your Apple ID and password to someone else. Continue only if you trust where it came from.":
         "Si cette copie a été modifiée, elle peut envoyer votre identifiant Apple et votre mot de passe à quelqu'un d'autre. Ne continuez que si vous faites confiance à sa provenance.",
+
+    // MARK: - Device toolkit & refreshed UI
+
+    "Device toolkit":
+        "Kit de l'appareil",
+    "Profiles, container backup and diagnostics":
+        "Profils, sauvegarde du conteneur et diagnostics",
+    "Profiles, container backup, diagnostics":
+        "Profils, sauvegarde et diagnostics",
+    "Apps":
+        "Apps",
+    "Diagnostics":
+        "Diagnostics",
+    "Expiring":
+        "Expiration proche",
+    "Signed":
+        "Signé",
+    "All":
+        "Tous",
+    "Filter":
+        "Filtre",
+    "Search installed apps":
+        "Rechercher les apps installées",
+    "No installed apps found":
+        "Aucune app installée",
+    "No apps match this filter":
+        "Aucune app ne correspond au filtre",
+    "Connect and pair the device, then pull to refresh.":
+        "Connectez et appairez l'appareil, puis tirez pour actualiser.",
+    "Try a different search or filter.":
+        "Essayez une autre recherche ou un autre filtre.",
+    "Read again":
+        "Relire",
+    "Installed app":
+        "App installée",
+    "Profile":
+        "Profil",
+    "Expires":
+        "Expire",
+    "Container data":
+        "Données du conteneur",
+    "Measure container":
+        "Mesurer le conteneur",
+    "Total":
+        "Total",
+    "Backup & restore":
+        "Sauvegarde et restauration",
+    "Encrypt backup (AES-256-GCM)":
+        "Chiffrer la sauvegarde (AES-256-GCM)",
+    "Backup passphrase":
+        "Phrase secrète de sauvegarde",
+    "Keep this passphrase safe — it cannot be recovered.":
+        "Conservez cette phrase : elle est irrécupérable.",
+    "Import ZIP":
+        "Importer ZIP",
+    "Launch":
+        "Lancer",
+    "Launch app":
+        "Lancer l'app",
+    "Launch with JIT":
+        "Lancer avec JIT",
+    "JIT":
+        "JIT",
+    "Stop JIT session":
+        "Arrêter la session JIT",
+    "Uninstall app":
+        "Désinstaller l'app",
+    "Device diagnostics":
+        "Diagnostics de l'appareil",
+    "Read diagnostics":
+        "Lire les diagnostics",
+    "Sysdiagnose":
+        "Sysdiagnose",
+    "Capture sysdiagnose":
+        "Capturer un sysdiagnose",
+    "Dry run (small test file)":
+        "Essai à blanc (petit fichier)",
+    "Processes & CPU":
+        "Processus et CPU",
+    "Running apps":
+        "Apps en cours",
+    "Sample CPU":
+        "Échantillonner le CPU",
+    "Crash reports":
+        "Rapports de plantage",
+    "Export crash reports":
+        "Exporter les rapports de plantage",
+    "No device":
+        "Aucun appareil",
+    "Tunnel on":
+        "Tunnel actif",
+    "%ld queued":
+        "%ld en attente",
+    "Passphrase":
+        "Phrase secrète",
+    "Restore":
+        "Restaurer",
+    "Copy %@":
+        "Copier %@",
 ]

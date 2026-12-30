@@ -7,6 +7,12 @@ import UniformTypeIdentifiers
 struct DeviceToolsView: View {
     @EnvironmentObject private var loc: Localizer
     @EnvironmentObject private var engine: Engine
+    @ObservedObject private var jit = JITSession.shared
+
+    private enum AppFilter: String, CaseIterable {
+        case all, expiring, signed
+    }
+    @State private var filter: AppFilter = .all
 
     @State private var tab = 0
     @State private var apps: [ToolkitApp] = []
@@ -30,10 +36,19 @@ struct DeviceToolsView: View {
 
     private var filtered: [ToolkitApp] {
         let term = search.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !term.isEmpty else { return apps }
-        return apps.filter { $0.name.localizedCaseInsensitiveContains(term)
+        let byFilter: [ToolkitApp]
+        switch filter {
+        case .all:      byFilter = apps
+        case .expiring: byFilter = apps.filter { $0.isExpiringSoon || $0.isExpired }
+        case .signed:   byFilter = apps.filter { $0.profile != nil }
+        }
+        guard !term.isEmpty else { return byFilter }
+        return byFilter.filter { $0.name.localizedCaseInsensitiveContains(term)
             || $0.bundleID.localizedCaseInsensitiveContains(term) }
     }
+
+    private var expiringCount: Int { apps.filter { $0.isExpiringSoon || $0.isExpired }.count }
+    private var signedCount: Int { apps.filter { $0.profile != nil }.count }
 
     var body: some View {
         NavigationStack {
@@ -57,6 +72,7 @@ struct DeviceToolsView: View {
                 .padding(20)
                 .pageColumn()
             }
+            .refreshable { await load() }
             .background(AppBackground())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -82,6 +98,14 @@ struct DeviceToolsView: View {
 
     private var appsTab: some View {
         VStack(spacing: 14) {
+            if !apps.isEmpty {
+                HStack(spacing: 10) {
+                    StatTile(icon: "app.badge", value: "\(apps.count)", label: L("Apps"))
+                    StatTile(icon: "signature", value: "\(signedCount)", label: L("Signed"), tint: .green)
+                    StatTile(icon: "clock.badge.exclamationmark", value: "\(expiringCount)",
+                             label: L("Expiring"), tint: expiringCount > 0 ? .orange : .secondary)
+                }
+            }
             if let error {
                 PanelCard {
                     Text(error).font(.footnote).foregroundStyle(.red).textSelection(.enabled)
@@ -91,6 +115,12 @@ struct DeviceToolsView: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(12)
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            Picker(L("Filter"), selection: $filter) {
+                Text(L("All")).tag(AppFilter.all)
+                Text(L("Expiring")).tag(AppFilter.expiring)
+                Text(L("Signed")).tag(AppFilter.signed)
+            }
+            .pickerStyle(.segmented)
 
             if busy {
                 ProgressView(L("Reading the device…"))
@@ -98,9 +128,13 @@ struct DeviceToolsView: View {
                     .padding(.vertical, 20)
             } else if filtered.isEmpty {
                 PanelCard {
-                    Text(apps.isEmpty ? L("No installed apps found. Connect and pair the device first.")
-                                      : L("No app matches this search."))
-                        .font(.footnote).foregroundStyle(.secondary)
+                    EmptyStateCard(
+                        icon: "magnifyingglass",
+                        title: apps.isEmpty ? L("No installed apps found") : L("No apps match this filter"),
+                        message: apps.isEmpty ? L("Connect and pair the device, then pull to refresh.")
+                                              : L("Try a different search or filter."),
+                        actionTitle: apps.isEmpty ? L("Read again") : nil,
+                        action: apps.isEmpty ? { Task { await load() } } : nil)
                 }
             } else {
                 PanelCard {
@@ -129,6 +163,22 @@ struct DeviceToolsView: View {
                                 .padding(.horizontal, 4)
                             }
                             .buttonStyle(.plain)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button {
+                                    Task { try? await engine.launchApp(bundleID: app.bundleID, name: app.name) }
+                                } label: {
+                                    Label(L("Launch"), systemImage: "play.fill")
+                                }
+                                .tint(Theme.accent)
+                                if !jit.isActive {
+                                    Button {
+                                        Task { await jit.enable(bundleID: app.bundleID, name: app.name) }
+                                    } label: {
+                                        Label(L("JIT"), systemImage: "bolt.fill")
+                                    }
+                                    .tint(.orange)
+                                }
+                            }
                         }
                     }
                 }
@@ -153,12 +203,7 @@ struct DeviceToolsView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                     if diagnosticsLoaded {
                         ForEach(diagnosticRows, id: \.0) { key, value in
-                            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                Text(key).font(.caption).foregroundStyle(.secondary)
-                                    .frame(width: 110, alignment: .leading)
-                                Text(value).font(.caption.monospaced()).textSelection(.enabled)
-                                Spacer(minLength: 0)
-                            }
+                            KeyValueRow(label: key, value: value, copyable: true)
                         }
                         if diagnosticRows.isEmpty {
                             Text(L("The device returned no diagnostics fields."))
@@ -237,7 +282,7 @@ struct DeviceToolsView: View {
                     }
                     if let sample {
                         ForEach(sample.cpuUsage.keys.sorted().prefix(6), id: \.self) { key in
-                            kv(key, String(describing: sample.cpuUsage[key] ?? ""))
+                            KeyValueRow(label: key, value: String(describing: sample.cpuUsage[key] ?? ""))
                         }
                         ForEach(sample.processes.prefix(20)) { proc in
                             HStack(spacing: 8) {
@@ -300,14 +345,6 @@ struct DeviceToolsView: View {
     // MARK: Work
 
     @State private var captureCancelled = false
-
-    private func kv(_ key: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(key).font(.caption).foregroundStyle(.secondary).frame(width: 110, alignment: .leading)
-            Text(value).font(.caption.monospaced()).textSelection(.enabled)
-            Spacer(minLength: 0)
-        }
-    }
 
     @MainActor
     private func loadProcesses() async {

@@ -54,10 +54,7 @@ struct ToolsSectionCard<Content: View>: View {
     var body: some View {
         PanelCard {
             VStack(alignment: .leading, spacing: 0) {
-                Text(title.uppercased())
-                    .font(.caption2.weight(.bold))
-                    .tracking(0.6)
-                    .foregroundStyle(.tertiary)
+                SectionLabel(title: title)
                     .padding(.bottom, 8)
                 content()
             }
