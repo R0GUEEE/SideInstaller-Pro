@@ -118,18 +118,14 @@ async fn connect(host: &str, port: u16, out_path: &str, state: &PinState) -> Res
 
 /// Ask Swift for the 6-digit PIN shown on the target device. A cancelled prompt
 /// aborts the handshake with a clear error.
-#[derive(Clone, Copy)]
-struct SendCtx(*mut c_void);
-unsafe impl Send for SendCtx {}
-
 async fn request_pin(state: &PinState) -> Result<String, String> {
     let Some(cb) = state.cb else {
         return Ok("000000".into());
     };
-    let ctx = SendCtx(state.ctx);
+    let raw_ctx = state.ctx as usize;
     tokio::task::spawn_blocking(move || {
         let mut bytes = [0u8; 32];
-        let rc = cb(bytes.as_mut_ptr().cast::<c_char>(), bytes.len(), ctx.0);
+        let rc = cb(bytes.as_mut_ptr().cast::<c_char>(), bytes.len(), raw_ctx as *mut c_void);
         if rc == 0 {
             return Err("pairing cancelled".to_string());
         }
