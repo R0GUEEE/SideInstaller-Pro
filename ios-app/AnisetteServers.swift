@@ -229,6 +229,11 @@ extension AnisetteServer {
             UserDefaults.standard.set(failures, forKey: key)
         }
 
+        /// Forgets every held-back server, after resetting anisette identity.
+        static func clearAll() {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+
         /// Whether a sign-in error is the anisette server's own: isideload names
         /// the server in every error about it ("Failed to get anisette headers",
         /// "The anisette server refused …", "Anisette provisioning timed out").

@@ -5,6 +5,9 @@ All notable changes to SideInstaller are documented here.
 ## Unreleased
 
 ### Added
+- **SideStore-style User Customizations.** Settings › User Customizations brings together a Theme Manager (seven accent themes applied live), anisette identity controls (**Refresh Anisette Servers** and **Reset Anisette Identity**, which clears the saved anisette identities, slot map and cached developer session while keeping the signing key and pairing files), and SideStore's per-check IPA verification switches. Turning off a check in **App Verification** (or **Disable All Verifications**) relaxes that check in the pre-install report and install gate. Localized in all nine languages.
+
+### Added
 - **Developer Portal tools and certificate diagnostics.** Tools › Developer Portal manages devices, App IDs, App Groups and manual provisioning profiles for the active team, plus a read-only account health check. Certificates now have an **Inspect** sheet with X.509 subject/issuer, algorithms, validity, SHA-1/SHA-256 fingerprints, and a live OCSP revocation check. Multi-team selection from sign-in is shared with the certificate session.
 
 ### Added

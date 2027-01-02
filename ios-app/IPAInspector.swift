@@ -262,39 +262,42 @@ enum IPAInspector {
 
     private static func issues(for report: IPAReport) -> [IPAReport.Issue] {
         var out: [IPAReport.Issue] = []
+        let verify = AppVerificationSettings.shared
 
-        if report.bundleID.isEmpty {
+        if verify.allows(.bundleID), report.bundleID.isEmpty {
             out.append(.init(severity: .blocker,
                              title: L("No bundle identifier"),
                              detail: L("The app's Info.plist has no CFBundleIdentifier, so there's nothing to register an App ID for.")))
         }
-        if !report.platforms.isEmpty, !report.platforms.contains("iPhoneOS") {
+        if verify.allows(.platform), !report.platforms.isEmpty, !report.platforms.contains("iPhoneOS") {
             out.append(.init(severity: .blocker,
                              title: L("Not an iOS app"),
                              detail: L("It's built for %@, which this iPhone can't run.", report.platforms.joined(separator: ", "))))
         }
-        if !report.deviceFamilies.isEmpty, !report.deviceFamilies.contains("iPhone") {
+        if verify.allows(.deviceFamily), !report.deviceFamilies.isEmpty, !report.deviceFamilies.contains("iPhone") {
             out.append(.init(severity: .warning,
                              title: L("Made for another device"),
                              detail: L("It lists %@ as supported, not iPhone. It may install and run in a compatibility window, or not at all.",
                                        report.deviceFamilies.joined(separator: ", "))))
         }
-        if report.architectures.isEmpty {
-            out.append(.init(severity: .warning,
-                             title: L("No executable found"),
-                             detail: L("The app's CFBundleExecutable is missing from the archive, or isn't a Mach-O binary. Signing will fail on it.")))
-        } else if !report.architectures.contains(where: { $0.hasPrefix("arm64") }) {
-            out.append(.init(severity: .blocker,
-                             title: L("No arm64 code"),
-                             detail: L("It only carries %@. This iPhone is arm64, and iOS 27 runs nothing else.",
-                                       report.architectures.joined(separator: ", "))))
+        if verify.allows(.architecture) {
+            if report.architectures.isEmpty {
+                out.append(.init(severity: .warning,
+                                 title: L("No executable found"),
+                                 detail: L("The app's CFBundleExecutable is missing from the archive, or isn't a Mach-O binary. Signing will fail on it.")))
+            } else if !report.architectures.contains(where: { $0.hasPrefix("arm64") }) {
+                out.append(.init(severity: .blocker,
+                                 title: L("No arm64 code"),
+                                 detail: L("It only carries %@. This iPhone is arm64, and iOS 27 runs nothing else.",
+                                           report.architectures.joined(separator: ", "))))
+            }
         }
-        if report.isEncrypted {
+        if verify.allows(.encryption), report.isEncrypted {
             out.append(.init(severity: .blocker,
                              title: L("App Store encrypted"),
                              detail: L("The executable is FairPlay-encrypted (cryptid 1). Decryption happens only on the device that bought it; re-signed with your Apple ID it stays encrypted and crashes on launch. Use a decrypted build.")))
         }
-        if let needed = report.minimumOS, let major = Int(needed.split(separator: ".").first ?? ""),
+        if verify.allows(.minimumOS), let needed = report.minimumOS, let major = Int(needed.split(separator: ".").first ?? ""),
            major > ProcessInfo.processInfo.operatingSystemVersion.majorVersion {
             out.append(.init(severity: .blocker,
                              title: L("Needs iOS %@", needed),
@@ -319,17 +322,17 @@ enum IPAInspector {
                              detail: L("It expired %@. SideInstaller signs with a new profile, so this doesn't stop the install.",
                                        profile.expirationDate.map { dateText($0) } ?? L("earlier"))))
         }
-        for `extension` in report.extensions where !`extension`.hasProfile {
+        for `extension` in report.extensions where verify.allows(.extensionProfiles) && !`extension`.hasProfile {
             out.append(.init(severity: .warning,
                              title: L("%@ has no profile of its own", `extension`.name),
                              detail: L("Signing issues one, and writes it into the extension. If the app still refuses to launch with a provisioning-profile error in its logs, this extension is why.")))
         }
-        if report.extensions.count > 4 {
+        if verify.allows(.extensionCount), report.extensions.count > 4 {
             out.append(.init(severity: .note,
                              title: L("%ld extensions", report.extensions.count),
                              detail: L("Each one is registered as its own App ID, and a free Apple ID has a small allowance.")))
         }
-        if report.fileSize > 0, report.unpackedBytes > 0,
+        if verify.allows(.unpackSize), report.fileSize > 0, report.unpackedBytes > 0,
            report.unpackedBytes > report.fileSize * 24 / 10 {
             out.append(.init(severity: .note,
                              title: L("Unpacks to %@", report.unpackedText),

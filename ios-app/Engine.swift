@@ -1141,6 +1141,28 @@ final class Engine: ObservableObject {
         }
     }
 
+    /// SideStore's "Reset adi.pb": forgets the stored anisette identities,
+    /// their slot map and the cached developer session so the next sign-in
+    /// provisions a fresh identity (Apple then asks for the second factor
+    /// again). Keeps the signing key and every pairing file.
+    @MainActor
+    func resetAnisetteIdentity() {
+        let dir = PrivateStore.isideload.path
+        let fm = FileManager.default
+        let names = (try? fm.contentsOfDirectory(atPath: dir)) ?? []
+        var removed = 0
+        for name in names {
+            guard name == "anisette_slots.json" || name == "current" || name == "windows"
+                    || name.hasPrefix("anisette_state") else { continue }
+            let path = (dir as NSString).appendingPathComponent(name)
+            if (try? fm.removeItem(atPath: path)) != nil { removed += 1 }
+        }
+        _ = si_forget_apple_session(dir, normalizedAppleID)
+        forgetAppleSession()
+        AnisetteServer.RecentFailures.clearAll()
+        log("Reset anisette identity (\(removed) files removed); the next sign-in provisions a fresh one.")
+    }
+
     /// The checklist's sign-in step: waits for the sign-in started alongside the
     /// device link, or signs in now when none was.
     @MainActor

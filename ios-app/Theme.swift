@@ -1,14 +1,85 @@
 import SwiftUI
 
+/// Selectable accent themes (SideStore's Theme Manager parity). The default
+/// keeps SideInstaller's original deep blue; the others tint buttons, cards,
+/// badges and the backdrop gradient through `Theme.accent`.
+enum ThemeChoice: String, CaseIterable, Identifiable {
+    case noctis, indigo, emerald, amber, rose, violet, graphite
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .noctis:   return L("SideInstaller Blue")
+        case .indigo:   return L("Indigo")
+        case .emerald:  return L("Emerald")
+        case .amber:    return L("Amber")
+        case .rose:     return L("Rose")
+        case .violet:   return L("Violet")
+        case .graphite: return L("Graphite")
+        }
+    }
+
+    var accent: Color {
+        switch self {
+        case .noctis:   return Color(red: 0.13, green: 0.44, blue: 0.96)
+        case .indigo:   return Color(red: 0.35, green: 0.30, blue: 0.90)
+        case .emerald:  return Color(red: 0.09, green: 0.62, blue: 0.42)
+        case .amber:    return Color(red: 0.85, green: 0.48, blue: 0.10)
+        case .rose:     return Color(red: 0.86, green: 0.25, blue: 0.42)
+        case .violet:   return Color(red: 0.56, green: 0.28, blue: 0.86)
+        case .graphite: return Color(red: 0.34, green: 0.38, blue: 0.44)
+        }
+    }
+
+    var accent2: Color {
+        switch self {
+        case .noctis:   return Color(red: 0.30, green: 0.68, blue: 1.0)
+        case .indigo:   return Color(red: 0.56, green: 0.48, blue: 1.0)
+        case .emerald:  return Color(red: 0.24, green: 0.82, blue: 0.58)
+        case .amber:    return Color(red: 1.0, green: 0.70, blue: 0.26)
+        case .rose:     return Color(red: 1.0, green: 0.48, blue: 0.60)
+        case .violet:   return Color(red: 0.78, green: 0.50, blue: 1.0)
+        case .graphite: return Color(red: 0.55, green: 0.59, blue: 0.66)
+        }
+    }
+
+    var glow: Color {
+        switch self {
+        case .noctis:   return Color(red: 1 / 255, green: 26 / 255, blue: 92 / 255)
+        default:        return accent.opacity(0.35)
+        }
+    }
+}
+
+/// Persists the accent choice and publishes it so open views redraw.
+final class ThemeManager: ObservableObject {
+    static let shared = ThemeManager()
+
+    private static let key = "userCustomizations.theme"
+
+    @Published var choice: ThemeChoice {
+        didSet {
+            guard choice != oldValue else { return }
+            UserDefaults.standard.set(choice.rawValue, forKey: Self.key)
+        }
+    }
+
+    private init() {
+        let saved = UserDefaults.standard.string(forKey: Self.key) ?? ""
+        choice = ThemeChoice(rawValue: saved) ?? .noctis
+    }
+}
+
 /// The app's shared visual language: brand colours, gradients and the cards,
 /// buttons and headers every screen is composed from.
 enum Theme {
-    /// Primary brand colour, a deep blue.
-    static let accent = Color(red: 0.13, green: 0.44, blue: 0.96)
+    /// Primary brand colour, following the user's Theme Manager choice.
+    static var accent: Color { ThemeManager.shared.choice.accent }
     /// Secondary brand colour, the far end of the gradient.
-    static let accent2 = Color(red: 0.30, green: 0.68, blue: 1.0)
-    /// Deep-navy halo behind each header icon, matching the icon art (#011A5C).
-    static let glow = Color(red: 1 / 255, green: 26 / 255, blue: 92 / 255)
+    static var accent2: Color { ThemeManager.shared.choice.accent2 }
+    /// Deep halo behind each header icon, matching the chosen accent.
+    static var glow: Color { ThemeManager.shared.choice.glow }
 
     /// The signature diagonal gradient used for the logo, CTA and accents.
     static var brand: LinearGradient {

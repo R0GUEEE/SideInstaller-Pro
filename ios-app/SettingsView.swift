@@ -7,6 +7,8 @@ struct SettingsView: View {
     @EnvironmentObject private var engine: Engine
     /// Observed for the language picker, and to redraw on language change.
     @EnvironmentObject private var loc: Localizer
+    /// Observed so the theme summary in User Customizations stays current.
+    @ObservedObject private var themes = ThemeManager.shared
     /// The saved Apple IDs the Account section manages.
     @EnvironmentObject private var accounts: AccountStore
     @Environment(\.dismiss) private var dismiss
@@ -65,6 +67,7 @@ struct SettingsView: View {
                 developerModeSection
                 downloadsSection
                 anisetteSection
+                userCustomizationsSection
                 appConfigSection
                 sourcesSection
                 advancedSection
@@ -450,6 +453,27 @@ struct SettingsView: View {
                 }
             }
         )
+    }
+
+    /// SideStore-style User Customizations: theme manager, anisette identity
+    /// reset and per-check IPA verification switches.
+    private var userCustomizationsSection: some View {
+        Section {
+            NavigationLink {
+                UserCustomizationsView()
+            } label: {
+                HStack {
+                    Label(L("User Customizations"), systemImage: "slider.horizontal.2.square")
+                    Spacer()
+                    Text(L("Theme: %@", themes.choice.title))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } footer: {
+            Text(L("Appearance, anisette identity reset and pre-install verification checks."))
+                .font(.caption2)
+        }
     }
 
     /// The app-configuration toolkit, one tap from Settings as well as from the

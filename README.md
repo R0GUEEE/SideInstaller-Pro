@@ -145,6 +145,10 @@ Below that, the menu is grouped and searchable:
   list.
 - **Help** — Report a problem (log, crash logs and a prefilled GitHub issue) and About.
 
+### User Customizations
+
+Settings › **User Customizations** groups the SideStore-style overrides in one place: a **Theme Manager** with seven accent themes applied immediately, **Anisette** controls to refresh the server list or reset the saved anisette identity (the next sign-in provisions a fresh identity and asks for two-factor verification again, keeping your signing certificate and pairing file), and **App Verification** switches to turn off individual pre-install IPA checks — or all of them at once.
+
 Every row names its page's state, so the tab is also a dashboard: what's expiring, what's stored,
 what's configured. The search field filters the rows by name or by what they say.
 
