@@ -42,7 +42,7 @@ const MAC_CLIENT_INFO: &str =
 /// What Apple's GrandSlam/Xcode client sends since late 2026 (SideSign PR #13).
 const CLIENT_APP_NAME: &str = "Xcode";
 const CLIENT_BUNDLE_ID: &str = "com.apple.dt.Xcode";
-const XCODE_VERSION: &str = "26.0 (26A242)";
+const XCODE_VERSION: &str = "27.0 (27A5218g)";
 
 /// The URL-bag entries this crate uses.
 const BAG_KEYS: [&str; 5] = [
@@ -310,6 +310,7 @@ impl GrandSlam {
             "X-Apple-I-SRL-NO",
             HeaderValue::from_static(FALLBACK_SERIAL_NUMBER),
         );
+        headers.insert(reqwest::header::CONNECTION, HeaderValue::from_static("close"));
 
         Ok(headers)
     }
@@ -429,7 +430,8 @@ mod client_info_tests {
         assert_eq!(headers["X-Apple-Client-App-Name"], "Xcode");
         assert_eq!(headers["X-Apple-I-Client-Bundle-Id"], "com.apple.dt.Xcode");
         assert_eq!(headers["X-Xcode-Version"], super::XCODE_VERSION);
-        assert_eq!(headers["X-Apple-I-SRL-NO"], super::FALLBACK_SERIAL_NUMBER);
+        assert_eq!(headers["X-Apple-I-SRL-NO"], "C02000010000");
+        assert_eq!(headers[reqwest::header::CONNECTION], "close");
         assert_eq!(headers["X-Apple-App-Info"], "com.apple.gs.xcode.auth");
 
         assert!(!MAC_CLIENT_INFO.contains("<macOS;"));

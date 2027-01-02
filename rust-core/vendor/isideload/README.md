@@ -701,6 +701,22 @@ deletes `PlugIns` before bundle extraction. `DeveloperTeam` now derives
 `Serialize` so the app can list teams and select one on sign-in. The app also
 uses `MaxCertsBehavior::Revoke` for Apple's 7460 free-account certificate limit.
 
+**16. `src/anisette/`, `src/auth/grandslam.rs`, `ish/sideinstaller.py` — Apple's
+2027-01-01 serial-number refusal (-20970).**
+
+From about 03:20 UTC on 2027-01-01, GrandSlam `init` answers `-20970` ("Your
+account information was entered incorrectly") before looking at the account
+whenever `X-Apple-I-SRL-NO: C02000000000` is sent (FrizzleM/siboot#43,
+SideStore#1895; confirmed with `C02000010000` on 2027-01-02). `FALLBACK_SERIAL_NUMBER`
+/`GSA_FALLBACK_SERIAL` are now `C02000010000` — the value iLoader 2.4.9 and
+siboot 2.6.2 use — for both provisioning requests and sign-in headers, and
+`X-Xcode-Version` / `GSA_XCODE_VERSION` moved to `27.0 (27A5218g)`. `Connection:
+close` is now on every GrandSlam header set. `Slots::fits_serial` (Rust) and
+`Anisette.select_identity` / `clear_stale_identity` (Python) retire any identity
+not recorded as provisioned under the current serial, including those made
+before serial tracking (which all used the retired one), recording the serial
+when a new identity is provisioned.
+
 ## Re-vendoring
 
 Upstream fixed change 1 its own way in `baca89d` (per-extension profiles). Since

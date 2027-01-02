@@ -15,6 +15,9 @@ All notable changes to SideInstaller are documented here.
 - **Apple ID sign-in works again after Apple's GrandSlam change.** Apple's auth edge started returning HTTP 503 to `<macOS;` in `X-Mme-Client-Info` before reading credentials. SideInstaller now reports the same Mac as `<Mac OS X;`, sends the Xcode client headers Apple requires (`X-Apple-Client-App-Name`, `X-Apple-I-Client-Bundle-Id`, `X-Xcode-Version`, a non-zero `X-Apple-I-SRL-NO`, and `capp` in the request body), and clears a stale or foreign `adi.pb` and retries once fresh when Apple rejects it with an ADI error. A 5xx from Apple now surfaces as a clear temporary-outage message instead of an HTML parse error. The same fix is applied to `ish/sideinstaller.py`.
 
 ### Fixed
+- **Apple ID sign-in works again after Apple blocked the old Mac serial number.** Since about 03:20 UTC on 2027-01-01 Apple answers `X-Apple-I-SRL-NO: C02000000000` with `-20970` ("Your account information was entered incorrectly") before it looks at the account, so a correct password failed everywhere. SideInstaller now uses `C02000010000` for both anisette provisioning and GrandSlam sign-in, sends `X-Xcode-Version: 27.0 (27A5218g)` and `Connection: close`, and replaces saved anisette identities that weren't provisioned under the current serial. The same fix is applied to `ish/sideinstaller.py`.
+
+### Fixed
 - **App extensions are prepared for signing properly.** A nested bundle is now given an identifier
   that sits under the app's — keeping its own name (`LiveActivity`) through a rename instead of
   taking the folder's, and re-prefixing one that was outside the app at all — gets its **own**

@@ -697,8 +697,12 @@ GSA_CURRENT_MAC_USER_AGENT = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.
 # GrandSlam/Xcode client headers Apple requires since late 2026 (SideSign PR #13).
 GSA_CLIENT_APP_NAME = "Xcode"
 GSA_CLIENT_BUNDLE_ID = "com.apple.dt.Xcode"
-GSA_XCODE_VERSION = "26.0 (26A242)"
-GSA_FALLBACK_SERIAL = "C02000000000"
+GSA_XCODE_VERSION = "27.0 (27A5218g)"
+# Apple started refusing sign-ins with `X-Apple-I-SRL-NO: C02000000000` with
+# -20970 ("Your account information was entered incorrectly") before looking at
+# the account, around 03:20 UTC on 2027-01-01 (siboot#43, SideStore#1895).
+# `C02000010000` is the replacement iLoader 2.4.9 and siboot 2.6.2 use.
+GSA_FALLBACK_SERIAL = "C02000010000"
 STALE_ADI_CODES = ("-45061", "-45062", "-45063", "-45001")
 # The URL-bag entries this script uses.
 GSA_BAG_KEYS = ("gsService", "midStartProvisioning", "midFinishProvisioning",
@@ -785,10 +789,21 @@ class Anisette:
             pass
         return None
 
+    def _read_serial(self, name):
+        """The `X-Apple-I-SRL-NO` the identity `name` was provisioned with, or
+        None for identities saved before serials were recorded (all made with a
+        retired serial, so they are replaced before signing in)."""
+        try:
+            with open(self._identity_path(name)) as handle:
+                return json.load(handle).get("serial_number")
+        except (OSError, ValueError, AttributeError):
+            return None
+
     def _save(self):
         path = self._identity_path(self.identity)
         os.makedirs(self.state_dir, exist_ok=True)
-        payload = {"identifier": base64.b64encode(self.identifier).decode()}
+        payload = {"identifier": base64.b64encode(self.identifier).decode(),
+                   "serial_number": GSA_FALLBACK_SERIAL}
         if self.adi_pb:
             payload["adi_pb"] = base64.b64encode(self.adi_pb).decode()
         with open(path, "w") as handle:
@@ -845,7 +860,8 @@ class Anisette:
             names.append(legacy)
         for name in names:
             stored = self._read_identity(name)
-            if name == rejected or not stored or not self._fits(slots, name):
+            if (name == rejected or not stored or not self._fits(slots, name)
+                    or self._read_serial(name) != GSA_FALLBACK_SERIAL):
                 continue
             self.identifier, self.adi_pb = stored
             try:
@@ -880,6 +896,9 @@ class Anisette:
             bad.add(self.identity)
         for name, client in slots["provisioned_as"].items():
             if "<macOS;" in client:
+                bad.add(name)
+        for name in list(slots["used"]) + [self.identity]:
+            if name and self._read_serial(name) != GSA_FALLBACK_SERIAL:
                 bad.add(name)
         for name in bad:
             try:
@@ -1101,13 +1120,14 @@ class GrandSlam:
         if plist:
             headers["Content-Type"] = "text/x-xml-plist"
             headers["Accept"] = "text/x-xml-plist"
-        headers["X-Mme-Client-Info"] = self.anisette.client_info
+        headers["X-Mme-Client-Info"] = self.anisette.client_info.replace("<macOS;", "<Mac OS X;")
         headers["User-Agent"] = self.anisette.user_agent
         headers["X-Xcode-Version"] = GSA_XCODE_VERSION
         headers["X-Apple-App-Info"] = "com.apple.gs.xcode.auth"
         headers["X-Apple-Client-App-Name"] = GSA_CLIENT_APP_NAME
         headers["X-Apple-I-Client-Bundle-Id"] = GSA_CLIENT_BUNDLE_ID
         headers["X-Apple-I-SRL-NO"] = GSA_FALLBACK_SERIAL
+        headers["Connection"] = "close"
         return headers
 
     def mac_headers(self, plist=True):

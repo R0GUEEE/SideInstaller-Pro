@@ -25,7 +25,16 @@ pub fn normalize_client_info(client_info: &str) -> String {
 
 /// A non-zero `X-Apple-I-SRL-NO` is required by GrandSlam's Xcode client;
 /// anisette servers and stored identities report `"0"` when none was set.
-pub const FALLBACK_SERIAL_NUMBER: &str = "C02000000000";
+///
+/// Apple rejects sign-ins that send `C02000000000` with `-20970` ("Your account
+/// information was entered incorrectly") before it looks at the credentials,
+/// since about 2027-01-01 (FrizzleM/siboot#43, SideStore#1895). `C02000010000`
+/// is the replacement iLoader 2.4.9 and siboot 2.6.2 use.
+pub const FALLBACK_SERIAL_NUMBER: &str = "C02000010000";
+
+/// Serial numbers Apple has started refusing at GrandSlam `init`. Identities
+/// provisioned with one of these are replaced before a sign-in.
+pub const RETIRED_SERIAL_NUMBERS: [&str; 1] = ["C02000000000"];
 
 pub fn resolved_serial_number(serial: &str) -> String {
     let trimmed = serial.trim();

@@ -17,7 +17,10 @@ use tracing::{debug, info, warn};
 
 use crate::SideloadError;
 use crate::anisette::remote_v3::state::AnisetteState;
-use crate::anisette::{AnisetteClientInfo, AnisetteData, AnisetteProvider, is_not_provisioned, normalize_client_info};
+use crate::anisette::{
+    AnisetteClientInfo, AnisetteData, AnisetteProvider, FALLBACK_SERIAL_NUMBER,
+    RETIRED_SERIAL_NUMBERS, is_not_provisioned, normalize_client_info,
+};
 use crate::auth::grandslam::GrandSlam;
 use crate::util::plist::PlistDataExtract;
 use crate::util::storage::{SideloadingStorage, new_storage};
@@ -162,6 +165,11 @@ struct Slots {
     /// before SideInstaller 1.6.1 have none.
     #[serde(default)]
     provisioned_as: BTreeMap<String, String>,
+    /// Identity key → the `X-Apple-I-SRL-NO` it was provisioned with. Legacy
+    /// slots have none; those identities were all made with the retired
+    /// `C02000000000` and are replaced before the next sign-in.
+    #[serde(default)]
+    provisioned_serial: BTreeMap<String, String>,
 }
 
 impl Slots {
@@ -223,6 +231,19 @@ impl Slots {
     fn fits(&self, key: &str, client: &str, fresh_mac: bool) -> bool {
         !(fresh_mac && is_current_mac(client))
             || self.provisioned_as.get(key).is_some_and(|c| is_current_mac(c))
+    }
+
+    /// Whether the identity `key` was provisioned with the serial number Apple
+    /// currently accepts. Since 2027-01-01 an `init` that sends a retired
+    /// serial gets `-20970` before the account is looked up, and an identity
+    /// provisioned under one can't simply be re-headed (-22410), so it is
+    /// replaced with one made under `FALLBACK_SERIAL_NUMBER` (siboot#43,
+    /// isideload `ani_state_3`).
+    fn fits_serial(&self, key: &str) -> bool {
+        self.provisioned_serial.get(key).is_some_and(|serial| {
+            !RETIRED_SERIAL_NUMBERS.contains(&serial.as_str())
+                && serial == FALLBACK_SERIAL_NUMBER
+        })
     }
 }
 
@@ -392,10 +413,17 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
                 bad.push(key.clone());
             }
         }
+        // Identities made with a serial Apple now refuses get fresh ones.
+        for (key, serial) in &slots.provisioned_serial {
+            if RETIRED_SERIAL_NUMBERS.contains(&serial.as_str()) && !bad.contains(key) {
+                bad.push(key.clone());
+            }
+        }
         for key in &bad {
             let _ = self.storage.delete(key);
             slots.used.remove(key);
             slots.provisioned_as.remove(key);
+            slots.provisioned_serial.remove(key);
         }
         slots.servers.retain(|_, key| !bad.contains(key));
         if let Err(e) = slots.save(self.storage.as_ref()) {
@@ -443,6 +471,11 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
                     "Anisette identity {key} wasn't provisioned as the Mac this sign-in reports; making a new one"
                 );
                 skip.push(key);
+            } else if !slots.fits_serial(&key) {
+                info!(
+                    "Anisette identity {key} was provisioned with a serial Apple no longer accepts; making a new one"
+                );
+                skip.push(key);
             } else if let Some(state) = self.load_state(&key) {
                 debug!("Anisette identity: {key}, which this server took before");
                 return self.use_state(&mut slots, &server, key, state);
@@ -452,7 +485,7 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
         }
 
         for key in slots.candidates(&skip) {
-            if !slots.fits(&key, &client, self.fresh_mac) {
+            if !slots.fits(&key, &client, self.fresh_mac) || !slots.fits_serial(&key) {
                 continue;
             }
             let Some(state) = self.load_state(&key) else {
@@ -485,6 +518,9 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
             .context("The anisette server refused the identity it just provisioned")?;
         self.store_state(&key, &state)?;
         slots.provisioned_as.insert(key.clone(), client);
+        slots
+            .provisioned_serial
+            .insert(key.clone(), FALLBACK_SERIAL_NUMBER.to_string());
         self.use_state(&mut slots, &server, key, state)
     }
 }
@@ -960,6 +996,22 @@ mod tests {
         let slots: Slots = serde_json::from_str(old).unwrap();
         assert_eq!(slots.servers["https://a"], LEGACY_STATE_KEY);
         assert!(slots.provisioned_as.is_empty());
+        assert!(slots.provisioned_serial.is_empty());
+        assert!(!slots.fits_serial(LEGACY_STATE_KEY));
+    }
+
+    #[test]
+    fn only_identities_made_with_an_accepted_serial_fit() {
+        let mut slots = Slots::default();
+        slots
+            .provisioned_serial
+            .insert("retired".into(), RETIRED_SERIAL_NUMBERS[0].into());
+        slots
+            .provisioned_serial
+            .insert("current".into(), FALLBACK_SERIAL_NUMBER.into());
+        assert!(!slots.fits_serial("retired"));
+        assert!(!slots.fits_serial("unknown"));
+        assert!(slots.fits_serial("current"));
     }
 
     #[test]
@@ -1093,6 +1145,11 @@ mod tests {
         let mut writer = std::io::BufWriter::new(Vec::new());
         plist::to_writer_xml(&mut writer, &state).unwrap();
         storage.store_data(key, &writer.into_inner().unwrap()).unwrap();
+        let mut slots = Slots::load(storage);
+        slots
+            .provisioned_serial
+            .insert(key.into(), FALLBACK_SERIAL_NUMBER.into());
+        slots.save(storage).unwrap();
     }
 
     fn no_bag() -> Arc<GrandSlam> {
@@ -1184,6 +1241,29 @@ mod tests {
         assert_eq!(state_key_for(&storage, &server.url), "anisette_state_2");
         // And the Android identity is still there for other servers.
         assert!(storage.retrieve_data(LEGACY_STATE_KEY).unwrap().is_some());
+    }
+
+    #[test]
+    fn an_identity_made_with_a_retired_serial_is_not_offered() {
+        let storage = Shared(Arc::new(InMemoryStorage::new()));
+        store_identity(&storage, LEGACY_STATE_KEY, WINDOWS);
+        let mut slots = Slots::load(&storage);
+        slots
+            .provisioned_serial
+            .insert(LEGACY_STATE_KEY.into(), RETIRED_SERIAL_NUMBERS[0].into());
+        slots.save(&storage).unwrap();
+
+        let windows = serve(WINDOWS, WINDOWS_CLIENT_INFO);
+        let error = run(async {
+            generator(&windows.url, &storage)
+                .get_anisette_data(no_bag())
+                .await
+                .unwrap_err()
+        });
+        // Reaching provisioning means the retirement was skipped, so a fresh
+        // identity with the current serial will take its place.
+        assert!(format!("{error:?}").contains("Failed to provision"));
+        assert!(Slots::load(&storage).servers.is_empty());
     }
 
     #[test]
