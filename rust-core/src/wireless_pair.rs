@@ -6,7 +6,7 @@
 //! Swift owns the network browser and the PIN prompt; this module owns the
 //! handshake and the resulting pairing file.
 
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::ffi::{c_char, c_void, CStr};
 use std::ptr;
 
 use idevice::remote_pairing::{RpPairingFile, RpPairingSocket, RemotePairingClient};
@@ -122,9 +122,10 @@ async fn request_pin(state: &PinState) -> Result<String, String> {
     let Some(cb) = state.cb else {
         return Ok("000000".into());
     };
-    let buf = tokio::task::spawn_blocking(move || {
+    let ctx = state.ctx;
+    tokio::task::spawn_blocking(move || {
         let mut bytes = [0u8; 32];
-        let rc = cb(bytes.as_mut_ptr().cast::<c_char>(), bytes.len(), state.ctx);
+        let rc = cb(bytes.as_mut_ptr().cast::<c_char>(), bytes.len(), ctx);
         if rc == 0 {
             return Err("pairing cancelled".to_string());
         }
@@ -140,6 +141,5 @@ async fn request_pin(state: &PinState) -> Result<String, String> {
         }
     })
     .await
-    .map_err(|e| format!("PIN callback failed: {e}"))?;
-    buf
+    .map_err(|e| format!("PIN callback failed: {e}"))?
 }
