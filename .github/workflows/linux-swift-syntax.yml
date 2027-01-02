@@ -1,0 +1,49 @@
+name: linux-swift-syntax
+
+# Syntax-only check of every Swift source on Ubuntu, so a syntax regression is
+# caught even when macOS runners are unavailable. `swiftc -parse` does not
+# resolve imports or SDK types, so iOS-only frameworks need no SDK here.
+
+on:
+  push:
+    paths:
+      - "ios-app/**.swift"
+      - "ios-live-activity/**.swift"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parse:
+    name: Parse sources on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Swift 6.4.4
+        run: |
+          set -euo pipefail
+          SWIFT_TGZ=swift-6.4.4-RELEASE-ubuntu24.04.tar.gz
+          curl -fL --retry 3 -o "$RUNNER_TEMP/$SWIFT_TGZ" \
+            "https://download.swift.org/swift-6.4.4-release/ubuntu2404/swift-6.4.4-RELEASE/$SWIFT_TGZ"
+          mkdir -p "$RUNNER_TEMP/swift"
+          tar xf "$RUNNER_TEMP/$SWIFT_TGZ" -C "$RUNNER_TEMP/swift"
+          echo "$RUNNER_TEMP/swift/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin" >> "$GITHUB_PATH"
+
+      - name: swiftc -parse
+        shell: bash
+        run: |
+          set -uo pipefail
+          fail=0
+          shopt -s nullglob
+          for file in ios-app/*.swift ios-live-activity/*.swift; do
+            if ! out=$(swiftc -parse "$file" 2>&1); then
+              echo "::error file=$file::syntax error"
+              echo "--- $file"
+              echo "$out"
+              fail=1
+            fi
+          done
+          exit $fail
