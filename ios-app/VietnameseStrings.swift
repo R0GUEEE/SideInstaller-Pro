@@ -1295,4 +1295,7 @@ let vietnameseStrings: [String: String] = [
     "Automatic renewal": "Gia hạn tự động",
     "Storage": "Bộ nhớ",
     "Allow cellular refresh": "Cho phép làm mới qua di động",
+
+    "Backups": "Sao lưu",
+    "Skip uncopyable backup files": "Bỏ qua tệp không thể sao chép",
 ]

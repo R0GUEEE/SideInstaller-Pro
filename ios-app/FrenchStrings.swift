@@ -1303,4 +1303,7 @@ let frenchStrings: [String: String] = [
     "Automatic renewal": "Renouvellement auto",
     "Storage": "Stockage",
     "Allow cellular refresh": "Autoriser le rafraîchissement sur cellulaire",
+
+    "Backups": "Sauvegardes",
+    "Skip uncopyable backup files": "Ignorer les fichiers non copiables",
 ]

@@ -1270,4 +1270,7 @@ let koreanStrings: [String: String] = [
     "Automatic renewal": "자동 갱신",
     "Storage": "저장 공간",
     "Allow cellular refresh": "셀룰러 새로고침 허용",
+
+    "Backups": "백업",
+    "Skip uncopyable backup files": "복사할 수 없는 파일 건너뛰기",
 ]

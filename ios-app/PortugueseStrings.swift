@@ -1290,4 +1290,7 @@ let portugueseStrings: [String: String] = [
     "Automatic renewal": "Renovação automática",
     "Storage": "Armazenamento",
     "Allow cellular refresh": "Permitir atualização por dados móveis",
+
+    "Backups": "Backups",
+    "Skip uncopyable backup files": "Ignorar arquivos que não podem ser copiados",
 ]

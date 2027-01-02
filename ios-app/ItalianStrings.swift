@@ -1297,4 +1297,7 @@ let italianStrings: [String: String] = [
     "Automatic renewal": "Rinnovo automatico",
     "Storage": "Archiviazione",
     "Allow cellular refresh": "Consenti aggiornamento su cellulare",
+
+    "Backups": "Backup",
+    "Skip uncopyable backup files": "Ignora file non copiabili",
 ]

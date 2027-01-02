@@ -7,6 +7,7 @@ struct UserCustomizationsView: View {
     @EnvironmentObject private var engine: Engine
     @ObservedObject private var themes = ThemeManager.shared
     @ObservedObject private var verification = AppVerificationSettings.shared
+    @ObservedObject private var appSettings = AppSettings.shared
 
     /// Confirmation for discarding the stored anisette identity.
     @State private var confirmResetIdentity = false
@@ -18,6 +19,7 @@ struct UserCustomizationsView: View {
             appearanceSection
             anisetteSection
             verificationSection
+            backupSection
             resetSection
         }
         .navigationTitle(L("User Customizations"))
@@ -129,6 +131,18 @@ struct UserCustomizationsView: View {
             Text(L("App Verification"))
         } footer: {
             Text(L("Checks run before an .ipa is signed or installed. Turning one off lets SideInstaller try a build that would otherwise be stopped or flagged here.%@", verification.disableAll ? " " + L("All verifications are currently off.") : ""))
+        }
+    }
+
+    // MARK: Backups
+
+    private var backupSection: some View {
+        Section {
+            Toggle(L("Skip uncopyable backup files"), isOn: $appSettings.skipUncopyableBackupFiles)
+        } header: {
+            Text(L("Backups"))
+        } footer: {
+            Text(L("When an app container has a file SideInstaller can't read, leave it out of the ZIP instead of failing the whole export."))
         }
     }
 

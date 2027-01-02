@@ -5,7 +5,7 @@ All notable changes to SideInstaller are documented here.
 ## Unreleased
 
 ### Added
-- **Health Check and cellular refresh.** Settings › Diagnostics › Health Check verifies the Apple ID, developer session, anisette servers, pairing file, LocalDevVPN, automatic renewal and free storage in one screen. Settings › Renewals gained an **Allow cellular refresh** switch, paired with a **Refresh all apps** Shortcut for renewing over cellular when Wi-Fi is off (SideStore parity).
+- **Health Check, cellular refresh and resilient backups.** Settings › Diagnostics › Health Check verifies the Apple ID, developer session, anisette servers, pairing file, LocalDevVPN, automatic renewal and free storage in one screen. Settings › Renewals gained an **Allow cellular refresh** switch, paired with a **Refresh all apps** Shortcut for renewing over cellular when Wi-Fi is off. **User Customizations › Backups** adds SideStore's **Skip uncopyable backup files** switch so one unreadable container file doesn't fail a whole export.
 - **SideStore-style User Customizations.** Settings › User Customizations brings together a Theme Manager (seven accent themes applied live), anisette identity controls (**Refresh Anisette Servers** and **Reset Anisette Identity**, which clears the saved anisette identities, slot map and cached developer session while keeping the signing key and pairing files), and SideStore's per-check IPA verification switches. Turning off a check in **App Verification** (or **Disable All Verifications**) relaxes that check in the pre-install report and install gate. Localized in all nine languages.
 
 ### Added

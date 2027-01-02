@@ -40,6 +40,9 @@ final class AppSettings: ObservableObject {
     /// Allow a Shortcuts-driven refresh to run over cellular when Wi-Fi is off
     /// (SideStore's cellular refresh). Background wakes still follow iOS policy.
     @Published var allowCellularRefresh: Bool { didSet { save(allowCellularRefresh, "allowCellularRefresh") } }
+    /// Skip files an AFC container export can't read, instead of failing the
+    /// whole backup (SideStore's "Skip Uncopyable Backup Files").
+    @Published var skipUncopyableBackupFiles: Bool { didSet { save(skipUncopyableBackupFiles, "skipUncopyableBackupFiles") } }
 
     // MARK: Marketplace
 
@@ -81,6 +84,7 @@ final class AppSettings: ObservableObject {
         keepAliveOnBackground = bool("keepAliveOnBackground", true)
         backgroundRefresh = bool("backgroundRefresh", true)
         allowCellularRefresh = bool("allowCellularRefresh", false)
+        skipUncopyableBackupFiles = bool("skipUncopyableBackupFiles", false)
         marketplaceSort = text("marketplaceSort", "name")
         showNonDirectEntries = bool("showNonDirectEntries", true)
         defaultInstallSource = text("defaultInstallSource", "sideStore")
@@ -107,6 +111,7 @@ final class AppSettings: ObservableObject {
         keepAliveOnBackground = true
         backgroundRefresh = true
         allowCellularRefresh = false
+        skipUncopyableBackupFiles = false
         marketplaceSort = "name"
         showNonDirectEntries = true
         defaultInstallSource = "sideStore"
@@ -125,6 +130,7 @@ final class AppSettings: ObservableObject {
             ("Background grace", keepAliveOnBackground ? "on" : "off"),
             ("Background refresh", backgroundRefresh ? "on" : "off"),
             ("Cellular refresh", allowCellularRefresh ? "on" : "off"),
+            ("Skip uncopyable backup files", skipUncopyableBackupFiles ? "on" : "off"),
             ("Marketplace sort", marketplaceSort),
             ("Show non-direct entries", showNonDirectEntries ? "on" : "off"),
             ("Default install source", defaultInstallSource),

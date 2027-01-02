@@ -3888,12 +3888,14 @@ final class Engine: ObservableObject {
     @MainActor
     func exportAppContainer(bundleID: String, full: Bool, to url: URL,
                             manifest: Data? = nil,
+                            skipUncopyable: Bool = false,
                             progress: @escaping (ContainerTransferProgress) -> Void,
                             cancel: @escaping () -> Bool) async throws -> ContainerTransferSummary {
         try await ensurePairingConnection()
         return try await onDeviceQueue {
             try self.connection.exportContainer(bundleID: bundleID, full: full,
                                                 to: url, manifest: manifest,
+                                                skipUncopyable: skipUncopyable,
                                                 progress: progress, cancel: cancel)
         }
     }

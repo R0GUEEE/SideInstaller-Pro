@@ -2147,6 +2147,7 @@ extension DeviceConnection {
     /// followed. `cancel` is polled between entries.
     func exportContainer(bundleID: String, full: Bool, to archiveURL: URL,
                          manifest: Data? = nil,
+                         skipUncopyable: Bool = false,
                          progress: @escaping (ContainerTransferProgress) -> Void,
                          cancel: @escaping () -> Bool) throws -> ContainerTransferSummary {
         guard bundleID != Bundle.main.bundleIdentifier else {
@@ -2176,11 +2177,16 @@ extension DeviceConnection {
                             throw fail("Invalid container path: \(relative)")
                         }
                         if !info.isDirectory {
-                            let data = try readAFCFile(afc, path: path, expected: info.size)
-                            try writer.addFile(rel, data: data)
-                            files += 1
-                            bytes += Int64(data.count)
-                            progress(ContainerTransferProgress(filesDone: files, bytesDone: bytes, currentPath: relative))
+                            do {
+                                let data = try readAFCFile(afc, path: path, expected: info.size)
+                                try writer.addFile(rel, data: data)
+                                files += 1
+                                bytes += Int64(data.count)
+                                progress(ContainerTransferProgress(filesDone: files, bytesDone: bytes, currentPath: relative))
+                            } catch {
+                                guard skipUncopyable else { throw error }
+                                skipped += 1
+                            }
                             return
                         }
                         try writer.addDirectory(rel)

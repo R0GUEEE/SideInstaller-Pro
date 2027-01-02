@@ -1269,4 +1269,7 @@ let japaneseStrings: [String: String] = [
     "Automatic renewal": "自動更新",
     "Storage": "ストレージ",
     "Allow cellular refresh": "モバイルデータで更新を許可",
+
+    "Backups": "バックアップ",
+    "Skip uncopyable backup files": "コピーできないファイルをスキップ",
 ]

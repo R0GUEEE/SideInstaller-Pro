@@ -1264,4 +1264,7 @@ let chineseStrings: [String: String] = [
     "Automatic renewal": "自动续签",
     "Storage": "存储",
     "Allow cellular refresh": "允许蜂窝网络刷新",
+
+    "Backups": "备份",
+    "Skip uncopyable backup files": "跳过无法复制的备份文件",
 ]

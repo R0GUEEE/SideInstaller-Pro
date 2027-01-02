@@ -248,6 +248,7 @@ struct DeviceToolkitDetailView: View {
                 profileUUID: app.profile?.uuid, profileExpiration: app.expiration)
             let summary = try await engine.exportAppContainer(
                 bundleID: app.bundleID, full: true, to: rawURL, manifest: manifest,
+                skipUncopyable: AppSettings.shared.skipUncopyableBackupFiles,
                 progress: { transfer = $0 }, cancel: { cancelTransfer })
             let finalURL: URL
             if encryptedExport {
