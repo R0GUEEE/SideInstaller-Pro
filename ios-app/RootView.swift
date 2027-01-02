@@ -63,6 +63,8 @@ struct RootView: View {
     @EnvironmentObject private var loc: Localizer
     /// Watched so switching Apple ID invalidates every cached sign-in below.
     @EnvironmentObject private var accounts: AccountStore
+    /// Watched so a Theme Manager choice redraws the whole tab tree.
+    @ObservedObject private var themes = ThemeManager.shared
     /// Owned here so they survive tab switches and share the one `Engine`.
     @StateObject private var certManager = CertManager()
     @StateObject private var pairingManager = PairingManager()
