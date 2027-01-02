@@ -1287,4 +1287,20 @@ let frenchStrings: [String: String] = [
     "%d of %d on": "%d sur %d activées",
     "Restore Default Customizations": "Rétablir les personnalisations par défaut",
     "Theme: %@": "Thème : %@",
+
+    // MARK: - Health Check & renewal
+
+    "Health Check": "Bilan de santé",
+    "Run Health Check": "Lancer le bilan",
+    "OK": "OK",
+    "Needs attention": "À vérifier",
+    "Missing": "Manquant",
+    "Apple ID": "Apple ID",
+    "Developer session": "Session développeur",
+    "Anisette servers": "Serveurs Anisette",
+    "Pairing file": "Fichier de jumelage",
+    "LocalDevVPN": "LocalDevVPN",
+    "Automatic renewal": "Renouvellement auto",
+    "Storage": "Stockage",
+    "Allow cellular refresh": "Autoriser le rafraîchissement sur cellulaire",
 ]

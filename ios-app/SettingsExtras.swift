@@ -42,6 +42,11 @@ extension SettingsView {
     @ViewBuilder
     var diagnosticsSection: some View {
         Section {
+            NavigationLink {
+                HealthCheckView()
+            } label: {
+                Label(L("Health Check"), systemImage: "heart.text.square")
+            }
             Button {
                 shareDiagnostics()
             } label: {
@@ -340,6 +345,14 @@ struct RenewalSettingsView: View {
                                        set: { settings.autoResignHoursBefore = $0 }),
                         in: 6...72, step: 6) {
                     Text(L("Renew within %ld hours of expiry", settings.autoResignHoursBefore))
+                }
+                Toggle(isOn: $settings.allowCellularRefresh) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L("Allow cellular refresh"))
+                        Text(L("Lets a Shortcuts refresh run when Wi-Fi is off. Background renewals still follow iOS's policies."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 LabeledContent(L("Right now"), value: pending)
             } header: {

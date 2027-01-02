@@ -1279,4 +1279,20 @@ let vietnameseStrings: [String: String] = [
     "%d of %d on": "%d / %d bật",
     "Restore Default Customizations": "Khôi phục tùy chỉnh mặc định",
     "Theme: %@": "Chủ đề: %@",
+
+    // MARK: - Health Check & renewal
+
+    "Health Check": "Kiểm tra trạng thái",
+    "Run Health Check": "Chạy kiểm tra",
+    "OK": "Ổn",
+    "Needs attention": "Cần kiểm tra",
+    "Missing": "Thiếu",
+    "Apple ID": "Apple ID",
+    "Developer session": "Phiên nhà phát triển",
+    "Anisette servers": "Máy chủ Anisette",
+    "Pairing file": "Tệp ghép nối",
+    "LocalDevVPN": "LocalDevVPN",
+    "Automatic renewal": "Gia hạn tự động",
+    "Storage": "Bộ nhớ",
+    "Allow cellular refresh": "Cho phép làm mới qua di động",
 ]

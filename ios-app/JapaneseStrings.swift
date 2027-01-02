@@ -1253,4 +1253,20 @@ let japaneseStrings: [String: String] = [
     "%d of %d on": "%d / %d オン",
     "Restore Default Customizations": "既定のカスタマイズに戻す",
     "Theme: %@": "テーマ: %@",
+
+    // MARK: - Health Check & renewal
+
+    "Health Check": "ヘルスチェック",
+    "Run Health Check": "ヘルスチェックを実行",
+    "OK": "OK",
+    "Needs attention": "要確認",
+    "Missing": "未設定",
+    "Apple ID": "Apple ID",
+    "Developer session": "開発者セッション",
+    "Anisette servers": "Anisette サーバー",
+    "Pairing file": "ペアリングファイル",
+    "LocalDevVPN": "LocalDevVPN",
+    "Automatic renewal": "自動更新",
+    "Storage": "ストレージ",
+    "Allow cellular refresh": "モバイルデータで更新を許可",
 ]

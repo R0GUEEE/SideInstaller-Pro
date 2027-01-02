@@ -48,6 +48,34 @@ struct ResignAllIntent: AppIntent {
     }
 }
 
+/// Refresh every sideloaded app from a Shortcut, with SideStore's cellular
+/// policy: over cellular only when the user opted in under Settings › Renewals.
+@available(iOS 16.0, *)
+struct RefreshAllAppsIntent: AppIntent {
+    static var title: LocalizedStringResource = "Refresh all apps"
+    static var description = IntentDescription(
+        "Re-signs and reinstalls every sideloaded app SideInstaller has a stored build for.")
+
+    @Parameter(title: "Use cellular data", default: false)
+    var cellular: Bool
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Refresh all apps\(\.$cellular)")
+    }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let settings = AppSettings.shared
+        if cellular && !settings.allowCellularRefresh {
+            throw IntentInputError("Turn on “Allow cellular refresh” in Settings › Renewals first.")
+        }
+        if !settings.allowCellularRefresh && !Engine.shared.wifiConnected && !Engine.shared.vpnConnected {
+            throw IntentInputError("Wi-Fi is off. Turn on “Allow cellular refresh” in Settings › Renewals to refresh over cellular.")
+        }
+        let message = await AutoResign.shared.run(interactive: true)
+        return .result(dialog: IntentDialog(stringLiteral: message))
+    }
+}
+
 @available(iOS 16.0, *)
 struct QueueInstallIntent: AppIntent {
     static var title: LocalizedStringResource = "Add an .ipa to the install queue"
@@ -96,6 +124,11 @@ struct SideInstallerShortcuts: AppShortcutsProvider {
                               "Renew expiring apps with \(.applicationName)"],
                     shortTitle: "Re-sign apps",
                     systemImageName: "signature")
+        AppShortcut(intent: RefreshAllAppsIntent(),
+                    phrases: ["Refresh all apps in \(.applicationName)",
+                              "Renew all sideloaded apps with \(.applicationName)"],
+                    shortTitle: "Refresh all apps",
+                    systemImageName: "arrow.clockwise.circle")
         AppShortcut(intent: OpenMyAppsIntent(),
                     phrases: ["Show my apps in \(.applicationName)"],
                     shortTitle: "My Apps",

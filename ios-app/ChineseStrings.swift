@@ -1248,4 +1248,20 @@ let chineseStrings: [String: String] = [
     "%d of %d on": "%d / %d 已开启",
     "Restore Default Customizations": "恢复默认自定义",
     "Theme: %@": "主题：%@",
+
+    // MARK: - Health Check & renewal
+
+    "Health Check": "健康检查",
+    "Run Health Check": "运行健康检查",
+    "OK": "正常",
+    "Needs attention": "需要注意",
+    "Missing": "缺失",
+    "Apple ID": "Apple ID",
+    "Developer session": "开发者会话",
+    "Anisette servers": "Anisette 服务器",
+    "Pairing file": "配对文件",
+    "LocalDevVPN": "LocalDevVPN",
+    "Automatic renewal": "自动续签",
+    "Storage": "存储",
+    "Allow cellular refresh": "允许蜂窝网络刷新",
 ]

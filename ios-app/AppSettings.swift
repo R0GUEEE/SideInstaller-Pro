@@ -37,6 +37,9 @@ final class AppSettings: ObservableObject {
             }
         }
     }
+    /// Allow a Shortcuts-driven refresh to run over cellular when Wi-Fi is off
+    /// (SideStore's cellular refresh). Background wakes still follow iOS policy.
+    @Published var allowCellularRefresh: Bool { didSet { save(allowCellularRefresh, "allowCellularRefresh") } }
 
     // MARK: Marketplace
 
@@ -77,6 +80,7 @@ final class AppSettings: ObservableObject {
         serverPort = int("serverPort", 8123)
         keepAliveOnBackground = bool("keepAliveOnBackground", true)
         backgroundRefresh = bool("backgroundRefresh", true)
+        allowCellularRefresh = bool("allowCellularRefresh", false)
         marketplaceSort = text("marketplaceSort", "name")
         showNonDirectEntries = bool("showNonDirectEntries", true)
         defaultInstallSource = text("defaultInstallSource", "sideStore")
@@ -102,6 +106,7 @@ final class AppSettings: ObservableObject {
         serverPort = 8123
         keepAliveOnBackground = true
         backgroundRefresh = true
+        allowCellularRefresh = false
         marketplaceSort = "name"
         showNonDirectEntries = true
         defaultInstallSource = "sideStore"
@@ -119,6 +124,7 @@ final class AppSettings: ObservableObject {
             ("Server port", "\(serverPort)"),
             ("Background grace", keepAliveOnBackground ? "on" : "off"),
             ("Background refresh", backgroundRefresh ? "on" : "off"),
+            ("Cellular refresh", allowCellularRefresh ? "on" : "off"),
             ("Marketplace sort", marketplaceSort),
             ("Show non-direct entries", showNonDirectEntries ? "on" : "off"),
             ("Default install source", defaultInstallSource),

@@ -1254,4 +1254,20 @@ let koreanStrings: [String: String] = [
     "%d of %d on": "%d / %d 켜짐",
     "Restore Default Customizations": "기본 사용자 설정 복원",
     "Theme: %@": "테마: %@",
+
+    // MARK: - Health Check & renewal
+
+    "Health Check": "상태 점검",
+    "Run Health Check": "상태 점검 실행",
+    "OK": "정상",
+    "Needs attention": "확인 필요",
+    "Missing": "없음",
+    "Apple ID": "Apple ID",
+    "Developer session": "개발자 세션",
+    "Anisette servers": "Anisette 서버",
+    "Pairing file": "페어링 파일",
+    "LocalDevVPN": "LocalDevVPN",
+    "Automatic renewal": "자동 갱신",
+    "Storage": "저장 공간",
+    "Allow cellular refresh": "셀룰러 새로고침 허용",
 ]
