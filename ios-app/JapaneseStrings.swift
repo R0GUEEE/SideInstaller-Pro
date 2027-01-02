@@ -1272,4 +1272,24 @@ let japaneseStrings: [String: String] = [
 
     "Backups": "バックアップ",
     "Skip uncopyable backup files": "コピーできないファイルをスキップ",
+
+    // MARK: - Wireless pairing
+
+    "Wireless Pairing": "ワイヤレスペアリング",
+    "Scan for devices": "デバイスを検索",
+    "Devices on this network": "このネットワーク上のデバイス",
+    "Manual connection": "手動接続",
+    "Connect to host": "ホストに接続",
+    "Host or IP": "ホストまたは IP",
+    "Start Pairing Server": "ペアリングサーバーを開始",
+    "Stop Pairing Server": "ペアリングサーバーを停止",
+    "Pair with this iPhone": "この iPhone とペアリング",
+    "Pair": "ペアリング",
+    "Ready to pair wirelessly.": "ワイヤレスペアリングの準備ができました。",
+    "Enter pairing code": "ペアリングコードを入力",
+    "6-digit code": "6 桁のコード",
+    "Pairing server stopped.": "ペアリングサーバーを停止しました。",
+    "Wireless pairing failed.": "ワイヤレスペアリングに失敗しました。",
+    "Pairable Host": "ペアリング可能なホスト",
+    "Remote Device": "リモートデバイス",
 ]

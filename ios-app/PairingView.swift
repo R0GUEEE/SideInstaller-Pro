@@ -103,6 +103,17 @@ struct PairingView: View {
                     .tint(Theme.accent)
                     .disabled(manager.isBusy)
                 }
+
+                NavigationLink {
+                    WirelessPairView()
+                } label: {
+                    Label(L("Wireless pairing"), systemImage: "antenna.radiowaves.left.and.right")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
+                .tint(Theme.accent)
             }
         }
     }

@@ -1267,4 +1267,24 @@ let chineseStrings: [String: String] = [
 
     "Backups": "备份",
     "Skip uncopyable backup files": "跳过无法复制的备份文件",
+
+    // MARK: - Wireless pairing
+
+    "Wireless Pairing": "无线配对",
+    "Scan for devices": "扫描设备",
+    "Devices on this network": "此网络上的设备",
+    "Manual connection": "手动连接",
+    "Connect to host": "连接到主机",
+    "Host or IP": "主机或 IP",
+    "Start Pairing Server": "启动配对服务器",
+    "Stop Pairing Server": "停止配对服务器",
+    "Pair with this iPhone": "与此 iPhone 配对",
+    "Pair": "配对",
+    "Ready to pair wirelessly.": "已准备就绪，可进行无线配对。",
+    "Enter pairing code": "输入配对码",
+    "6-digit code": "6 位代码",
+    "Pairing server stopped.": "配对服务器已停止。",
+    "Wireless pairing failed.": "无线配对失败。",
+    "Pairable Host": "可配对主机",
+    "Remote Device": "远程设备",
 ]

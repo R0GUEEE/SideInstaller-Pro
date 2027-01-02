@@ -1,0 +1,34 @@
+name: linux-rust-check
+
+# Compiles the Rust FFI core on Ubuntu so a Rust regression is caught even when
+# macOS runners are unavailable. The iOS-specific Xcode build remains the
+# authority for the final IPA.
+
+on:
+  push:
+    paths:
+      - "rust-core/**"
+      - ".github/workflows/linux-rust-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: cargo check (lib)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: rust-core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-core
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake clang libssl-dev pkg-config
+      - name: cargo check
+        run: cargo check --locked --lib

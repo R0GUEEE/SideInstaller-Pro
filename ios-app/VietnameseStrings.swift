@@ -1298,4 +1298,24 @@ let vietnameseStrings: [String: String] = [
 
     "Backups": "Sao lưu",
     "Skip uncopyable backup files": "Bỏ qua tệp không thể sao chép",
+
+    // MARK: - Wireless pairing
+
+    "Wireless Pairing": "Ghép nối không dây",
+    "Scan for devices": "Quét thiết bị",
+    "Devices on this network": "Thiết bị trên mạng này",
+    "Manual connection": "Kết nối thủ công",
+    "Connect to host": "Kết nối tới máy chủ",
+    "Host or IP": "Máy chủ hoặc IP",
+    "Start Pairing Server": "Khởi động máy chủ ghép nối",
+    "Stop Pairing Server": "Dừng máy chủ ghép nối",
+    "Pair with this iPhone": "Ghép nối với iPhone này",
+    "Pair": "Ghép nối",
+    "Ready to pair wirelessly.": "Sẵn sàng ghép nối không dây.",
+    "Enter pairing code": "Nhập mã ghép nối",
+    "6-digit code": "Mã 6 chữ số",
+    "Pairing server stopped.": "Đã dừng máy chủ ghép nối.",
+    "Wireless pairing failed.": "Ghép nối không dây thất bại.",
+    "Pairable Host": "Má chủ có thể ghép nối",
+    "Remote Device": "Thiết bị từ xa",
 ]

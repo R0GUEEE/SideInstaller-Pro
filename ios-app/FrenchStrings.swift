@@ -1306,4 +1306,24 @@ let frenchStrings: [String: String] = [
 
     "Backups": "Sauvegardes",
     "Skip uncopyable backup files": "Ignorer les fichiers non copiables",
+
+    // MARK: - Wireless pairing
+
+    "Wireless Pairing": "Appairage sans fil",
+    "Scan for devices": "Rechercher des appareils",
+    "Devices on this network": "Appareils sur ce réseau",
+    "Manual connection": "Connexion manuelle",
+    "Connect to host": "Se connecter à l'hôte",
+    "Host or IP": "Hôte ou IP",
+    "Start Pairing Server": "Démarrer le serveur d'appairage",
+    "Stop Pairing Server": "Arrêter le serveur d'appairage",
+    "Pair with this iPhone": "Appairer avec cet iPhone",
+    "Pair": "Appairer",
+    "Ready to pair wirelessly.": "Prêt pour l'appairage sans fil.",
+    "Enter pairing code": "Saisir le code d'appairage",
+    "6-digit code": "Code à 6 chiffres",
+    "Pairing server stopped.": "Serveur d'appairage arrêté.",
+    "Wireless pairing failed.": "Échec de l'appairage sans fil.",
+    "Pairable Host": "Hôte appairable",
+    "Remote Device": "Appareil distant",
 ]

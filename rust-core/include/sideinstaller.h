@@ -50,6 +50,10 @@ typedef void (*SIPairReadyCb)(void *ctx,
 // Fires with the PIN the user must confirm in Developer Mode settings.
 typedef void (*SIPairPinCb)(const char *pin, void *ctx);
 
+// Wireless pairing client's PIN request: write a NUL-terminated 6-digit code
+// into `out_buf` (at most `buf_len` bytes) and return 1, or return 0 to abort.
+typedef int32_t (*SIWirelessPinCb)(char *out_buf, size_t buf_len, void *ctx);
+
 // Result of a pairing run. All char* fields are heap-allocated; release the
 // whole struct with si_pairing_result_free().
 typedef struct {
@@ -89,6 +93,20 @@ int32_t si_pairing_run_host(const char *bind_addr,
 
 // Free the heap strings inside a SIPairResult.
 void si_pairing_result_free(SIPairResult *r);
+
+// Wireless pairing client: connect to a Bonjour-discovered RPPairing host at
+// `host:port`, run `setupManualPairing`, and write the pairing file to
+// `out_path`. BLOCKS — run off the main thread. `pin_cb` is called when the
+// target shows a 6-digit code: write a NUL-terminated code into `out_buf`
+// (at most `buf_len` bytes) and return 1, or return 0 to abort. On success
+// `*out_device` names the paired device; free with `si_string_free`.
+int32_t si_pairing_connect_client(const char *host,
+                                  uint16_t port,
+                                  const char *out_path,
+                                  SIWirelessPinCb pin_cb,
+                                  void *ctx,
+                                  char **out_device,
+                                  char **out_error);
 
 // ---------------------------------------------------------------------------
 // Account — Apple ID sign-in + on-device signing (STEP 3)

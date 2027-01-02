@@ -18,6 +18,7 @@ mod p12;
 mod pairing;
 mod portal;
 mod profiles;
+mod wireless_pair;
 
 use std::ffi::{c_char, c_void};
 
@@ -27,6 +28,7 @@ use ffi_util::cstr;
 pub use account::{SignSession, TwoFactorCb};
 pub use certs::CertSession;
 pub use pairing::{PairResult, PinCb, ReadyCb};
+pub use wireless_pair::ClientPinCb;
 
 /// Initialise the logging spine. `cb` receives every formatted log line
 /// (idevice's tracing output included). `ctx` is passed back untouched.
@@ -109,6 +111,29 @@ pub unsafe extern "C" fn si_pairing_run_host(
 #[no_mangle]
 pub unsafe extern "C" fn si_pairing_result_free(r: *mut PairResult) {
     pairing::result_free(r)
+}
+
+/// Wireless pairing client: connect to a Bonjour-discovered RPPairing host at
+/// `host:port`, run `setupManualPairing`, and write the pairing file to
+/// `out_path`. `pin_cb` is called when the target shows a 6-digit code; it must
+/// NUL-terminate a string in `out_buf` (at most `buf_len` bytes) and return 1,
+/// or return 0 to abort. On success `*out_device` is a heap string naming the
+/// paired device; free with `si_string_free`.
+///
+/// # Safety
+/// All `*const c_char` args must be null or valid C strings; out pointers valid.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn si_pairing_connect_client(
+    host: *const c_char,
+    port: u16,
+    out_path: *const c_char,
+    pin_cb: ClientPinCb,
+    ctx: *mut c_void,
+    out_device: *mut *mut c_char,
+    out_error: *mut *mut c_char,
+) -> i32 {
+    wireless_pair::connect_client(host, port, out_path, pin_cb, ctx, out_device, out_error)
 }
 
 

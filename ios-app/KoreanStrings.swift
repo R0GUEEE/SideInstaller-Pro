@@ -1273,4 +1273,24 @@ let koreanStrings: [String: String] = [
 
     "Backups": "백업",
     "Skip uncopyable backup files": "복사할 수 없는 파일 건너뛰기",
+
+    // MARK: - Wireless pairing
+
+    "Wireless Pairing": "무선 페어링",
+    "Scan for devices": "기기 검색",
+    "Devices on this network": "이 네트워크의 기기",
+    "Manual connection": "수동 연결",
+    "Connect to host": "호스트에 연결",
+    "Host or IP": "호스트 또는 IP",
+    "Start Pairing Server": "페어링 서버 시작",
+    "Stop Pairing Server": "페어링 서버 중지",
+    "Pair with this iPhone": "이 iPhone과 페어링",
+    "Pair": "페어링",
+    "Ready to pair wirelessly.": "무선 페어링을 준비했습니다.",
+    "Enter pairing code": "페어링 코드 입력",
+    "6-digit code": "6자리 코드",
+    "Pairing server stopped.": "페어링 서버가 중지되었습니다.",
+    "Wireless pairing failed.": "무선 페어링 실패.",
+    "Pairable Host": "페어링 가능한 호스트",
+    "Remote Device": "원격 기기",
 ]
